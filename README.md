@@ -1,0 +1,129 @@
+# Escrow Program
+
+A Solana program, written in Rust with Anchor, that locks USDC for a cross-border deal and releases it milestone by milestone.
+
+> **Status:** in development. See the [roadmap](#roadmap) for what's done and what's next.
+
+## The problem
+
+An importer paying a supplier abroad has two bad options: pay up front and trust the supplier, or pay on delivery and make the supplier trust them. This program removes that trust gap. Funds are locked where neither side can grab them, released as goods arrive, refunded if they don't, and split by an arbiter if the two sides disagree.
+
+## How it works
+
+Every escrow has three named parties and one open role. The program enforces who can do what. Nothing depends on an off-chain server.
+
+| Role | Can do |
+| --- | --- |
+| Buyer | Create and fund the escrow, release milestones (in full or in part), open a dispute, close the escrow when it ends |
+| Seller | Mark a milestone delivered with an evidence hash, claim a delivered milestone after the review window, open a dispute |
+| Arbiter | Split a disputed milestone between buyer and seller. Nothing else |
+| Anyone | Trigger the refund of undelivered milestones after the deadline |
+
+Example: a buyer locks 25,000 USDC across three milestones. The seller ships the first batch and submits the hash of the bill of lading. Only part of it arrives, so the buyer releases 6,000 of the 10,000 milestone. If the buyer goes silent, the seller can claim after the review window. If the seller disappears, the buyer gets the undelivered funds back after the deadline.
+
+### Milestone lifecycle
+
+```mermaid
+stateDiagram-v2
+    [*] --> Pending
+    Pending --> Delivered: mark_delivered (seller)
+    Pending --> Released: release (buyer, early)
+    Delivered --> Released: release / claim_after_review
+    Pending --> Disputed: open_dispute
+    Delivered --> Disputed: open_dispute
+    Disputed --> Resolved: resolve_dispute (arbiter)
+    Pending --> Refunded: refund_expired (after deadline)
+    Released --> [*]
+    Resolved --> [*]
+    Refunded --> [*]
+```
+
+A partial release keeps the milestone in `Delivered` until its balance reaches zero. The escrow is `Completed` once every milestone is `Released`, `Resolved` or `Refunded`.
+
+## Program design
+
+One program, two PDAs per deal:
+
+| Account | Seeds | Holds |
+| --- | --- | --- |
+| `Escrow` | `["escrow", buyer, escrow_id]` | Parties, mint, deadline, review window, totals, status, up to 8 milestones |
+| Vault (token account) | `["vault", escrow]` | The locked tokens. Its authority is the `Escrow` PDA, so only the program can move them |
+
+### Instructions
+
+| Instruction | Signer | What it does |
+| --- | --- | --- |
+| `create_escrow` | Buyer | Creates the escrow and vault with parties, mint, milestones, deadline and review window |
+| `fund` | Buyer | Moves the total into the vault with `transfer_checked` |
+| `cancel_unfunded` | Buyer | Closes an escrow that was never funded and returns rent |
+| `mark_delivered` | Seller | Marks a milestone delivered and stores the evidence hash |
+| `release` | Buyer | Sends all or part of a milestone to the seller |
+| `claim_after_review` | Seller | Releases the rest of a delivered milestone once the review window has passed |
+| `open_dispute` | Buyer or seller | Freezes a milestone until the arbiter rules |
+| `resolve_dispute` | Arbiter | Splits the milestone's remaining balance between seller and buyer |
+| `refund_expired` | Anyone | Refunds every pending milestone to the buyer after the deadline |
+| `close_escrow` | Buyer | Closes the vault and escrow once everything is settled, rent back to the buyer |
+
+Events are emitted with `emit_cpi!` so indexers never lose them to truncated logs.
+
+## Security
+
+The core promise: locked funds can only ever go to the buyer or the seller, and only through the rules above.
+
+The full threat model lives in [`docs/THREAT_MODEL.md`](docs/THREAT_MODEL.md). Each threat links to the test that proves the mitigation. It covers things like an arbiter trying to pay themselves, substituted accounts, wrong mints, double release, overflow, missing signer checks, hostile Token-2022 mints and revived closed accounts.
+
+A fuzz harness checks these invariants after every instruction in random sequences:
+
+1. Once funded, vault balance = `total - released - refunded`.
+2. For every milestone, `released + refunded <= amount`.
+3. Tokens leaving the vault only land in the buyer's or seller's token account.
+4. A milestone in a final state never changes again.
+5. The escrow is `Completed` if and only if every milestone is in a final state.
+
+## Testing
+
+- **LiteSVM integration tests:** one file per instruction, plus end-to-end scenarios (happy path, partial release, claim after review, 70/30 dispute split, refund after deadline).
+- **Signer matrix:** every instruction called with every wrong role, expecting failure.
+- **Fuzzing:** random instruction sequences, amounts and clock jumps, checking the invariants above.
+- **Client contract check:** CI fails if the IDL changes in a way clients would notice without a changelog entry.
+- **Compute benchmarks:** compute units per instruction, published below. CI fails on a regression over 10%.
+
+### Compute units
+
+_Published once the benchmarks run._
+
+## Releases and the SDK
+
+The Rust SDK lives in its own repo: [escrow-rust-sdk](https://github.com/Dapperdavidd/escrow-rust-sdk). The two repos connect through releases, not shared code.
+
+Every version tag publishes a GitHub release with the IDL, the compiled `.so` and its hash, and the program IDs per cluster. The release workflow then notifies the SDK repo, which tests itself against the new binary before anything merges.
+
+## Repo layout
+
+```text
+programs/escrow/        Anchor program
+programs/escrow-pino/   Pinocchio port (stretch)
+tests/                  LiteSVM integration tests, signer matrix
+fuzz/                   fuzz harness
+bench/                  compute-unit benchmarks and baseline
+docs/DESIGN.md          account layout, state machine, decisions
+docs/THREAT_MODEL.md
+CHANGELOG.md
+```
+
+## Roadmap
+
+- [ ] **M1. Core program:** `create_escrow`, `fund`, `release` (full and partial), `close_escrow` end to end; `docs/DESIGN.md`
+- [ ] **M2. Delivery, disputes, refunds:** remaining instructions, every error code tested, signer matrix passing
+- [ ] **M3. Security pass:** threat model complete, fuzzing invariants over 10,000+ sequences in CI, Token-2022 extension policy enforced
+- [ ] **M4. Release pipeline:** tagged releases with IDL, binary and program IDs; SDK repo notified on release
+- [ ] **M5. Polish:** devnet deployment with a verifiable build, compute-unit table, CI regression check
+- [ ] **Stretch:** Pinocchio port of the hot instructions with a side-by-side compute-unit comparison
+
+## Out of scope for v1
+
+Frontends, fiat on-ramps, KYC, automatic proof of delivery, multiple tokens per escrow, protocol fees.
+
+## Built with
+
+Rust, Anchor, SPL Token / Token-2022, LiteSVM, proptest.
