@@ -23,3 +23,9 @@ solana-signer = { workspace = true }
 solana-system-interface = { workspace = true }
 solana-transaction = { workspace = true }
 solana-transaction-error = { workspace = true }
+
+# Every harness method that sends a transaction returns LiteSVM's
+# `TransactionResult`, whose error variant carries the whole transaction's logs.
+# That is what makes a failing test readable, and the type is not ours to shrink.
+[lints.clippy]
+result_large_err = "allow"

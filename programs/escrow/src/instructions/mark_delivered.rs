@@ -10,7 +10,7 @@ pub struct MarkDelivered<'info> {
     pub seller: Signer<'info>,
 
     #[account(mut, has_one = seller)]
-    pub escrow: Account<'info, Escrow>,
+    pub escrow: Box<Account<'info, Escrow>>,
 }
 
 /// The seller records that a milestone shipped, with the hash of whatever

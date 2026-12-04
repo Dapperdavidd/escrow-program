@@ -27,6 +27,11 @@ pub struct CreateEscrow<'info> {
     /// so no later instruction can be handed a different one.
     pub mint: InterfaceAccount<'info, Mint>,
 
+    /// Boxed, here and everywhere else it appears. An `Escrow` is 717 bytes
+    /// and `Account` holds its deserialised value inline, so on an instruction
+    /// with several token accounts the lot stops fitting in a 4 KB BPF stack
+    /// frame. Moving it to the heap costs one allocation and keeps the
+    /// instructions uniform.
     #[account(
         init,
         payer = buyer,
@@ -34,7 +39,7 @@ pub struct CreateEscrow<'info> {
         seeds = [ESCROW_SEED, buyer.key().as_ref(), &escrow_id.to_le_bytes()],
         bump,
     )]
-    pub escrow: Account<'info, Escrow>,
+    pub escrow: Box<Account<'info, Escrow>>,
 
     /// Holds the locked tokens. Its authority is the escrow PDA, so only this
     /// program can move them.

@@ -13,7 +13,7 @@ pub struct CloseEscrow<'info> {
     pub buyer: Signer<'info>,
 
     #[account(mut, has_one = buyer, has_one = mint, close = buyer)]
-    pub escrow: Account<'info, Escrow>,
+    pub escrow: Box<Account<'info, Escrow>>,
 
     #[account(
         mut,

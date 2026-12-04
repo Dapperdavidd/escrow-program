@@ -13,7 +13,7 @@ pub struct ClaimAfterReview<'info> {
     pub seller: Signer<'info>,
 
     #[account(mut, has_one = seller, has_one = mint)]
-    pub escrow: Account<'info, Escrow>,
+    pub escrow: Box<Account<'info, Escrow>>,
 
     #[account(
         mut,

@@ -11,7 +11,7 @@ use crate::vault::{require_party_account, Payout};
 #[derive(Accounts)]
 pub struct RefundExpired<'info> {
     #[account(mut, has_one = buyer, has_one = mint)]
-    pub escrow: Account<'info, Escrow>,
+    pub escrow: Box<Account<'info, Escrow>>,
 
     #[account(
         mut,

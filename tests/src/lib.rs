@@ -21,8 +21,24 @@ pub use world::{usdc, MintExtension, World, DECIMALS};
 use anchor_lang::prelude::*;
 use escrow::error::EscrowError;
 use litesvm::types::TransactionResult;
-use solana_instruction::error::InstructionError;
+use solana_instruction::{error::InstructionError, Instruction};
 use solana_transaction_error::TransactionError;
+
+/// Swaps one account in a built instruction for another.
+///
+/// This is how the substitution tests work: build the instruction the honest
+/// way, then point one account somewhere it should not be allowed to point.
+/// Matching on the address rather than the position means the tests do not
+/// break every time an account is added to a struct.
+#[track_caller]
+pub fn substitute(instruction: &mut Instruction, original: &Pubkey, replacement: Pubkey) {
+    let account = instruction
+        .accounts
+        .iter_mut()
+        .find(|account| account.pubkey == *original)
+        .unwrap_or_else(|| panic!("{original} is not in this instruction"));
+    account.pubkey = replacement;
+}
 
 /// Asserts a transaction failed with a particular program error.
 ///

@@ -14,7 +14,7 @@ pub struct Fund<'info> {
     pub buyer: Signer<'info>,
 
     #[account(mut, has_one = buyer, has_one = mint)]
-    pub escrow: Account<'info, Escrow>,
+    pub escrow: Box<Account<'info, Escrow>>,
 
     #[account(
         mut,

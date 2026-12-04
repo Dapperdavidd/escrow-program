@@ -13,7 +13,7 @@ pub struct OpenDispute<'info> {
     pub party: Signer<'info>,
 
     #[account(mut)]
-    pub escrow: Account<'info, Escrow>,
+    pub escrow: Box<Account<'info, Escrow>>,
 }
 
 /// Freezes a single milestone until the arbiter rules on it.

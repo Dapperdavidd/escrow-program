@@ -10,7 +10,6 @@ use anchor_lang::{InstructionData, ToAccountMetas};
 use escrow::constants::{ESCROW_SEED, VAULT_SEED};
 use litesvm::types::TransactionResult;
 use solana_instruction::Instruction;
-use solana_signer::Signer as _;
 
 use crate::world::{usdc, World};
 
@@ -26,6 +25,11 @@ pub struct DealBuilder {
     /// Overrides the total the program is told to expect, for the one test that
     /// checks the milestones have to add up.
     stated_total: Option<u64>,
+    /// Overrides, so a test can hand `create_escrow` a party or a mint it
+    /// should refuse.
+    seller: Option<Pubkey>,
+    arbiter: Option<Pubkey>,
+    mint: Option<Pubkey>,
 }
 
 impl Default for DealBuilder {
@@ -36,6 +40,9 @@ impl Default for DealBuilder {
             seconds_to_deadline: 30 * DAY,
             review_window: 7 * DAY as u32,
             stated_total: None,
+            seller: None,
+            arbiter: None,
+            mint: None,
         }
     }
 }
@@ -70,10 +77,25 @@ impl DealBuilder {
         self
     }
 
+    pub fn seller(mut self, seller: Pubkey) -> Self {
+        self.seller = Some(seller);
+        self
+    }
+
+    pub fn arbiter(mut self, arbiter: Pubkey) -> Self {
+        self.arbiter = Some(arbiter);
+        self
+    }
+
+    pub fn mint(mut self, mint: Pubkey) -> Self {
+        self.mint = Some(mint);
+        self
+    }
+
     /// Builds the `create_escrow` instruction without sending it, so a test can
     /// assert on how it fails.
     pub fn create_ix(&self, world: &World) -> Instruction {
-        let buyer = world.buyer.pubkey();
+        let buyer = world.buyer;
         let escrow = escrow_address(&buyer, self.escrow_id);
         let total = self
             .stated_total
@@ -83,9 +105,9 @@ impl DealBuilder {
             program_id: escrow::ID,
             accounts: escrow::accounts::CreateEscrow {
                 buyer,
-                seller: world.seller.pubkey(),
-                arbiter: world.arbiter.pubkey(),
-                mint: world.mint,
+                seller: self.seller.unwrap_or(world.seller),
+                arbiter: self.arbiter.unwrap_or(world.arbiter),
+                mint: self.mint.unwrap_or(world.mint),
                 escrow,
                 vault: vault_address(&escrow),
                 token_program: world.token_program,
@@ -113,13 +135,14 @@ impl DealBuilder {
             .send(&[instruction])
             .expect("create_escrow should succeed");
 
-        let buyer = world.buyer.pubkey();
+        let buyer = world.buyer;
         let escrow = escrow_address(&buyer, self.escrow_id);
         let total: u64 = self.amounts.iter().sum();
 
-        let buyer_token = world.token_account(&buyer);
-        let seller_token = world.token_account(&world.seller.pubkey());
-        world.mint_to(&buyer_token, total);
+        let buyer_token = world.token_account(buyer);
+        let seller = world.seller;
+        let seller_token = world.token_account(seller);
+        world.mint_to(buyer_token, total);
 
         Deal {
             escrow,
@@ -180,7 +203,7 @@ impl Deal {
     }
 
     pub fn fund(&self, world: &mut World) -> TransactionResult {
-        let instruction = self.fund_ix(world, &world.buyer.pubkey(), &self.buyer_token);
+        let instruction = self.fund_ix(world, &world.buyer, &self.buyer_token);
         world.send(&[instruction])
     }
 
@@ -205,7 +228,7 @@ impl Deal {
     }
 
     pub fn cancel(&self, world: &mut World) -> TransactionResult {
-        let instruction = self.cancel_ix(world, &world.buyer.pubkey());
+        let instruction = self.cancel_ix(world, &world.buyer);
         world.send(&[instruction])
     }
 
@@ -235,8 +258,7 @@ impl Deal {
     }
 
     pub fn mark_delivered(&self, world: &mut World, index: u8) -> TransactionResult {
-        let instruction =
-            self.mark_delivered_ix(&world.seller.pubkey(), index, evidence_hash(index));
+        let instruction = self.mark_delivered_ix(&world.seller, index, evidence_hash(index));
         world.send(&[instruction])
     }
 
@@ -256,7 +278,7 @@ impl Deal {
                 buyer: *buyer,
                 escrow: self.escrow,
                 vault: self.vault,
-                seller: world.seller.pubkey(),
+                seller: world.seller,
                 seller_token_account: *destination,
                 mint: world.mint,
                 token_program: world.token_program,
@@ -269,13 +291,7 @@ impl Deal {
     }
 
     pub fn release(&self, world: &mut World, index: u8, amount: u64) -> TransactionResult {
-        let instruction = self.release_ix(
-            world,
-            &world.buyer.pubkey(),
-            &self.seller_token,
-            index,
-            amount,
-        );
+        let instruction = self.release_ix(world, &world.buyer, &self.seller_token, index, amount);
         world.send(&[instruction])
     }
 
@@ -306,7 +322,7 @@ impl Deal {
     }
 
     pub fn claim(&self, world: &mut World, index: u8) -> TransactionResult {
-        let instruction = self.claim_ix(world, &world.seller.pubkey(), &self.seller_token, index);
+        let instruction = self.claim_ix(world, &world.seller, &self.seller_token, index);
         world.send(&[instruction])
     }
 
@@ -327,7 +343,7 @@ impl Deal {
     }
 
     pub fn open_dispute(&self, world: &mut World, index: u8) -> TransactionResult {
-        let instruction = self.open_dispute_ix(&world.buyer.pubkey(), index);
+        let instruction = self.open_dispute_ix(&world.buyer, index);
         world.send(&[instruction])
     }
 
@@ -349,8 +365,8 @@ impl Deal {
                 arbiter: *arbiter,
                 escrow: self.escrow,
                 vault: self.vault,
-                buyer: world.buyer.pubkey(),
-                seller: world.seller.pubkey(),
+                buyer: world.buyer,
+                seller: world.seller,
                 buyer_token_account: *buyer_destination,
                 seller_token_account: *seller_destination,
                 mint: world.mint,
@@ -370,7 +386,7 @@ impl Deal {
     pub fn resolve(&self, world: &mut World, index: u8, seller_amount: u64) -> TransactionResult {
         let instruction = self.resolve_ix(
             world,
-            &world.arbiter.pubkey(),
+            &world.arbiter,
             &self.buyer_token,
             &self.seller_token,
             index,
@@ -387,7 +403,7 @@ impl Deal {
             accounts: escrow::accounts::RefundExpired {
                 escrow: self.escrow,
                 vault: self.vault,
-                buyer: world.buyer.pubkey(),
+                buyer: world.buyer,
                 buyer_token_account: *destination,
                 mint: world.mint,
                 token_program: world.token_program,
@@ -425,7 +441,7 @@ impl Deal {
     }
 
     pub fn close(&self, world: &mut World) -> TransactionResult {
-        let instruction = self.close_ix(world, &world.buyer.pubkey());
+        let instruction = self.close_ix(world, &world.buyer);
         world.send(&[instruction])
     }
 

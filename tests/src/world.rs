@@ -52,18 +52,22 @@ impl MintExtension {
     }
 }
 
+/// A chain with the escrow program, the token programs, a mint and four funded
+/// wallets on it.
+///
+/// Only addresses are public. The keypairs sit in `wallets`, which is how
+/// [`World::send`] can sign for whoever the instructions name without every
+/// test having to pass a signer list.
 pub struct World {
     pub svm: LiteSVM,
-    pub payer: Arc<Keypair>,
-    pub buyer: Arc<Keypair>,
-    pub seller: Arc<Keypair>,
-    pub arbiter: Arc<Keypair>,
+    pub payer: Pubkey,
+    pub buyer: Pubkey,
+    pub seller: Pubkey,
+    pub arbiter: Pubkey,
     /// A wallet with no role in any deal, for the negative tests.
-    pub outsider: Arc<Keypair>,
+    pub outsider: Pubkey,
     pub mint: Pubkey,
     pub token_program: Pubkey,
-    /// Every keypair the world knows about, so [`World::send`] can sign a
-    /// transaction from the signers the instructions ask for.
     wallets: HashMap<Pubkey, Arc<Keypair>>,
 }
 
@@ -91,41 +95,34 @@ impl World {
 
         let mut world = Self {
             svm,
-            payer: Arc::new(Keypair::new()),
-            buyer: Arc::new(Keypair::new()),
-            seller: Arc::new(Keypair::new()),
-            arbiter: Arc::new(Keypair::new()),
-            outsider: Arc::new(Keypair::new()),
+            payer: Pubkey::default(),
+            buyer: Pubkey::default(),
+            seller: Pubkey::default(),
+            arbiter: Pubkey::default(),
+            outsider: Pubkey::default(),
             mint: Pubkey::default(),
             token_program: spl_token::ID,
             wallets: HashMap::new(),
         };
 
-        for wallet in [
-            world.payer.clone(),
-            world.buyer.clone(),
-            world.seller.clone(),
-            world.arbiter.clone(),
-            world.outsider.clone(),
-        ] {
-            world.register(wallet, 10 * ONE_SOL);
-        }
+        world.payer = world.new_wallet();
+        world.buyer = world.new_wallet();
+        world.seller = world.new_wallet();
+        world.arbiter = world.new_wallet();
+        world.outsider = world.new_wallet();
 
         world
     }
 
-    /// Adds a funded wallet the world can sign for.
-    pub fn new_wallet(&mut self) -> Arc<Keypair> {
+    /// Adds a funded wallet the world can sign for, and returns its address.
+    pub fn new_wallet(&mut self) -> Pubkey {
         let wallet = Arc::new(Keypair::new());
-        self.register(wallet.clone(), ONE_SOL);
-        wallet
-    }
-
-    fn register(&mut self, wallet: Arc<Keypair>, lamports: u64) {
+        let address = wallet.pubkey();
         self.svm
-            .airdrop(&wallet.pubkey(), lamports)
+            .airdrop(&address, 10 * ONE_SOL)
             .expect("airdrop should succeed");
-        self.wallets.insert(wallet.pubkey(), wallet);
+        self.wallets.insert(address, wallet);
+        address
     }
 
     /// Signs and sends a transaction, working out the signers from the
@@ -135,8 +132,8 @@ impl World {
     /// is meant to sign it and the harness finds the key. That is what makes
     /// the signer matrix test a one-liner per case.
     pub fn send(&mut self, instructions: &[Instruction]) -> TransactionResult {
-        let payer = self.payer.pubkey();
-        let mut signers: Vec<Arc<Keypair>> = vec![self.payer.clone()];
+        let payer = self.payer;
+        let mut signers: Vec<Arc<Keypair>> = vec![self.wallets[&payer].clone()];
 
         for instruction in instructions {
             for account in &instruction.accounts {
@@ -170,17 +167,24 @@ impl World {
     ///
     /// Plain accounts rather than associated token accounts, because the tests
     /// need several accounts for the same owner and one owned by a stranger.
-    pub fn token_account(&mut self, owner: &Pubkey) -> Pubkey {
+    pub fn token_account(&mut self, owner: Pubkey) -> Pubkey {
+        let mint = self.mint;
+        self.token_account_on(mint, owner)
+    }
+
+    /// Creates an empty token account on a mint other than the world's, for the
+    /// tests that check an escrow refuses a foreign mint.
+    pub fn token_account_on(&mut self, mint: Pubkey, owner: Pubkey) -> Pubkey {
         let account = Keypair::new();
-        let space = self.token_account_space();
+        let space = self.token_account_space(&mint);
         let rent = self.svm.minimum_balance_for_rent_exemption(space);
 
         let create = self.create_account_instruction(&account.pubkey(), rent, space);
         let initialize = spl_token_2022::instruction::initialize_account3(
             &self.token_program,
             &account.pubkey(),
-            &self.mint,
-            owner,
+            &mint,
+            &owner,
         )
         .expect("initialize_account3 should build");
 
@@ -192,18 +196,31 @@ impl World {
         keypair.pubkey()
     }
 
-    /// Mints `amount` into an existing token account.
-    pub fn mint_to(&mut self, account: &Pubkey, amount: u64) {
+    /// Mints `amount` into an existing token account, on whichever mint that
+    /// account belongs to.
+    pub fn mint_to(&mut self, account: Pubkey, amount: u64) {
+        let mint = self.mint_of(&account);
         let instruction = spl_token_2022::instruction::mint_to(
             &self.token_program,
-            &self.mint,
-            account,
-            &self.payer.pubkey(),
+            &mint,
+            &account,
+            &self.payer,
             &[],
             amount,
         )
         .expect("mint_to should build");
         self.send(&[instruction]).expect("minting should succeed");
+    }
+
+    fn mint_of(&self, token_account: &Pubkey) -> Pubkey {
+        let account = self
+            .svm
+            .get_account(token_account)
+            .expect("the token account should exist");
+        StateWithExtensions::<spl_token_2022::state::Account>::unpack(&account.data)
+            .expect("the token account should parse")
+            .base
+            .mint
     }
 
     pub fn balance(&self, token_account: &Pubkey) -> u64 {
@@ -249,13 +266,13 @@ impl World {
         self.svm.set_sysvar(&clock);
     }
 
-    fn token_account_space(&self) -> usize {
+    fn token_account_space(&self, mint: &Pubkey) -> usize {
         if self.token_program == spl_token::ID {
             spl_token::state::Account::LEN
         } else {
             // A Token-2022 account on a mint with extensions carries matching
             // account-side extensions, so the length has to be calculated.
-            let mint = self.svm.get_account(&self.mint).expect("mint should exist");
+            let mint = self.svm.get_account(mint).expect("mint should exist");
             let parsed = StateWithExtensions::<spl_token_2022::state::Mint>::unpack(&mint.data)
                 .expect("mint should parse");
             let on_mint = parsed
@@ -264,6 +281,16 @@ impl World {
             let required = ExtensionType::get_required_init_account_extensions(&on_mint);
             ExtensionType::try_calculate_account_len::<spl_token_2022::state::Account>(&required)
                 .expect("account length should calculate")
+        }
+    }
+
+    /// A second mint, so a test can try to settle one escrow with another
+    /// deal's token.
+    pub fn new_mint(&mut self) -> Pubkey {
+        if self.token_program == spl_token::ID {
+            self.create_spl_mint()
+        } else {
+            self.create_token_2022_mint(&[])
         }
     }
 
@@ -276,7 +303,7 @@ impl World {
         let initialize = spl_token::instruction::initialize_mint2(
             &spl_token::ID,
             &mint.pubkey(),
-            &self.payer.pubkey(),
+            &self.payer,
             None,
             DECIMALS,
         )
@@ -293,7 +320,7 @@ impl World {
     fn create_token_2022_mint(&mut self, extensions: &[MintExtension]) -> Pubkey {
         let mint = Keypair::new();
         let address = mint.pubkey();
-        let authority = self.payer.pubkey();
+        let authority = self.payer;
 
         let types: Vec<ExtensionType> = extensions
             .iter()
@@ -336,7 +363,7 @@ impl World {
         space: usize,
     ) -> Instruction {
         solana_system_interface::instruction::create_account(
-            &self.payer.pubkey(),
+            &self.payer,
             address,
             lamports,
             space as u64,
