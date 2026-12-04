@@ -13,9 +13,11 @@
 //! the wrong signer or a substituted account.
 
 pub mod deal;
+pub mod invariants;
 pub mod world;
 
 pub use deal::{Deal, DealBuilder};
+pub use invariants::{assert_invariants, Invariants};
 pub use world::{usdc, MintExtension, World, DECIMALS};
 
 use anchor_lang::prelude::*;
