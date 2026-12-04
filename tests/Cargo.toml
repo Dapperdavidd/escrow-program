@@ -1,0 +1,25 @@
+[package]
+name = "escrow-tests"
+description = "LiteSVM harness and integration tests for the escrow program"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+name = "escrow_tests"
+path = "src/lib.rs"
+
+[dependencies]
+escrow = { workspace = true, features = ["no-entrypoint"] }
+anchor-lang = { workspace = true }
+anchor-spl = { workspace = true }
+litesvm = { workspace = true }
+solana-account = { workspace = true }
+solana-instruction = { workspace = true }
+solana-keypair = { workspace = true }
+solana-message = { workspace = true }
+solana-signer = { workspace = true }
+solana-system-interface = { workspace = true }
+solana-transaction = { workspace = true }
+solana-transaction-error = { workspace = true }

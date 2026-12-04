@@ -1,10 +1,10 @@
 use anchor_lang::prelude::*;
-use anchor_spl::token_interface::{TokenAccount, TokenInterface};
+use anchor_spl::token_interface::{Mint, TokenAccount, TokenInterface};
 
 use crate::constants::VAULT_SEED;
 use crate::events::EscrowClosed;
 use crate::state::{Escrow, EscrowStatus};
-use crate::vault::close_vault;
+use crate::vault::VaultClosure;
 
 #[event_cpi]
 #[derive(Accounts)]
@@ -12,7 +12,7 @@ pub struct CancelUnfunded<'info> {
     #[account(mut)]
     pub buyer: Signer<'info>,
 
-    #[account(mut, has_one = buyer, close = buyer)]
+    #[account(mut, has_one = buyer, has_one = mint, close = buyer)]
     pub escrow: Account<'info, Escrow>,
 
     #[account(
@@ -22,28 +22,36 @@ pub struct CancelUnfunded<'info> {
     )]
     pub vault: InterfaceAccount<'info, TokenAccount>,
 
+    #[account(mut)]
+    pub buyer_token_account: InterfaceAccount<'info, TokenAccount>,
+
+    pub mint: InterfaceAccount<'info, Mint>,
     pub token_program: Interface<'info, TokenInterface>,
 }
 
 /// Backs out of a deal the buyer never funded.
 ///
-/// Separate from `close_escrow` because the two have different preconditions: a
-/// deal that never started has no settled milestones to check, and folding both
-/// into one instruction would mean a status check that accepts either end of
-/// the lifecycle.
+/// Kept separate from `close_escrow` because the two have different
+/// preconditions. Folding them together would mean one status check that
+/// accepts either end of the lifecycle, which is exactly the kind of loose
+/// check that lets an escrow be closed halfway through.
 pub fn handler(ctx: Context<CancelUnfunded>) -> Result<()> {
-    let escrow = &ctx.accounts.escrow;
-    escrow.require_status(EscrowStatus::Created)?;
+    ctx.accounts.escrow.require_status(EscrowStatus::Created)?;
 
-    close_vault(
-        escrow,
-        &ctx.accounts.vault,
-        &ctx.accounts.buyer.to_account_info(),
-        &ctx.accounts.token_program,
-    )?;
+    let escrow_key = ctx.accounts.escrow.key();
+
+    VaultClosure {
+        escrow: &ctx.accounts.escrow,
+        vault: &mut ctx.accounts.vault,
+        mint: &ctx.accounts.mint,
+        token_program: &ctx.accounts.token_program,
+        buyer_token_account: &ctx.accounts.buyer_token_account,
+        rent_destination: ctx.accounts.buyer.to_account_info(),
+    }
+    .run()?;
 
     emit_cpi!(EscrowClosed {
-        escrow: escrow.key(),
+        escrow: escrow_key,
         released: 0,
         refunded: 0,
     });

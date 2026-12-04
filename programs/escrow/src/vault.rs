@@ -81,28 +81,62 @@ impl<'info> Payout<'_, 'info> {
     }
 }
 
-/// Hands the vault's rent back once it is empty.
+/// Empties the vault and hands its rent back, which is how both endings of an
+/// escrow finish: `cancel_unfunded` before any money moved and `close_escrow`
+/// after everything settled.
 ///
-/// Used by both ways an escrow ends: `cancel_unfunded` before any money moved,
-/// and `close_escrow` after everything settled.
-pub fn close_vault<'info>(
-    escrow: &Account<'info, Escrow>,
-    vault: &InterfaceAccount<'info, TokenAccount>,
-    destination: &AccountInfo<'info>,
-    token_program: &Interface<'info, TokenInterface>,
-) -> Result<()> {
-    require!(vault.amount == 0, EscrowError::VaultNotEmpty);
+/// The sweep matters more than it looks. A token account can be sent tokens by
+/// anyone, so a stranger could leave a single unit in the vault and the close
+/// would fail forever, stranding the buyer's rent for the price of dust. So
+/// rather than refusing to close a non-empty vault, this sends whatever is in
+/// there to the buyer first. Any surplus is a gift from whoever sent it and is
+/// deliberately not counted as `refunded`, which only tracks escrowed money.
+pub struct VaultClosure<'a, 'info> {
+    pub escrow: &'a Account<'info, Escrow>,
+    pub vault: &'a mut InterfaceAccount<'info, TokenAccount>,
+    pub mint: &'a InterfaceAccount<'info, Mint>,
+    pub token_program: &'a Interface<'info, TokenInterface>,
+    pub buyer_token_account: &'a InterfaceAccount<'info, TokenAccount>,
+    pub rent_destination: AccountInfo<'info>,
+}
 
-    let signer = EscrowSigner::new(escrow);
-    close_account(CpiContext::new_with_signer(
-        token_program.key(),
-        CloseAccount {
-            account: vault.to_account_info(),
-            destination: destination.clone(),
-            authority: escrow.to_account_info(),
-        },
-        &[&signer.seeds()],
-    ))
+impl VaultClosure<'_, '_> {
+    pub fn run(self) -> Result<()> {
+        require_party_account(
+            self.buyer_token_account,
+            &self.escrow.buyer,
+            &self.escrow.mint,
+        )?;
+
+        let surplus = self.vault.amount;
+        if surplus > 0 {
+            Payout {
+                escrow: self.escrow,
+                vault: self.vault,
+                mint: self.mint,
+                token_program: self.token_program,
+            }
+            .send(self.buyer_token_account, surplus)?;
+            // The CPI changed the account on chain, not the copy Anchor
+            // deserialised, so the check below needs a fresh read.
+            self.vault.reload()?;
+        }
+
+        // Unreachable after the sweep above, and kept as a last line of defence
+        // so no future change can close a vault with money still in it.
+        require!(self.vault.amount == 0, EscrowError::VaultNotEmpty);
+
+        let signer = EscrowSigner::new(self.escrow);
+        close_account(CpiContext::new_with_signer(
+            self.token_program.key(),
+            CloseAccount {
+                account: self.vault.to_account_info(),
+                destination: self.rent_destination,
+                authority: self.escrow.to_account_info(),
+            },
+            &[&signer.seeds()],
+        ))
+    }
 }
 
 /// Invariant I3: tokens leaving the vault only ever land in a token account

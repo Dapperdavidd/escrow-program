@@ -1,5 +1,5 @@
 [workspace]
-members = ["programs/escrow"]
+members = ["programs/escrow", "tests"]
 resolver = "2"
 
 [workspace.package]
@@ -22,6 +22,7 @@ solana-message = "3.0"
 solana-program-error = "3.0"
 solana-pubkey = "3.0"
 solana-signer = "3.0"
+solana-system-interface = "2.0"
 solana-transaction = "3.0"
 solana-transaction-error = "3.0"
 spl-associated-token-account = "7.0"
