@@ -119,6 +119,9 @@ the IDL is not yet frozen.
 ### Known gaps
 
 - Not deployed to any cluster, and no verifiable build.
-- No release workflow yet, so nothing publishes the IDL, the binary and its hash
-  on a tag, and nothing notifies the SDK repo.
+- Nothing has run in CI yet. Both workflows are written but no push has
+  exercised them, so they are unproven against a real runner.
+- The release workflow has never run either, and the half of it that notifies
+  the SDK repo needs an `SDK_DISPATCH_TOKEN` secret and a listener on that side.
+  Without the secret a release still publishes; the SDK just is not told.
 - No Pinocchio port of the hot instructions (a stretch goal).
