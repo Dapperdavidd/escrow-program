@@ -1,0 +1,19 @@
+[package]
+name = "escrow-fuzz"
+description = "Property-based fuzzing of the escrow program's invariants"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+name = "escrow_fuzz"
+path = "src/lib.rs"
+
+[dependencies]
+escrow = { workspace = true, features = ["no-entrypoint"] }
+escrow-tests = { workspace = true }
+proptest = { workspace = true }
+
+[lints.clippy]
+result_large_err = "allow"

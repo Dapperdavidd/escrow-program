@@ -1,5 +1,5 @@
 [workspace]
-members = ["programs/escrow", "tests"]
+members = ["programs/escrow", "tests", "fuzz"]
 resolver = "2"
 
 [workspace.package]
@@ -45,3 +45,12 @@ codegen-units = 1
 opt-level = 3
 incremental = false
 codegen-units = 1
+
+# The fuzz harness runs the program inside LiteSVM, so its runtime is dominated
+# by the SBF interpreter and needs optimisation to be worth running at CI's case
+# count. Fat LTO buys nothing for a test binary and costs minutes to link, so
+# this profile takes the optimisation and leaves the LTO.
+[profile.fuzz]
+inherits = "release"
+lto = false
+codegen-units = 16
