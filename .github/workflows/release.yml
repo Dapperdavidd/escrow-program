@@ -1,0 +1,139 @@
+name: Release
+
+# Every version tag publishes a release carrying the IDL, the compiled program
+# and its hash, and the program IDs per cluster, then tells the SDK repo there
+# is something new to test against.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+  SOLANA_VERSION: 3.1.14
+  ANCHOR_VERSION: 1.2.2
+  # The repo that builds against this program's releases.
+  SDK_REPO: Dapperdavidd/escrow-rust-sdk
+
+jobs:
+  release:
+    name: Publish
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # A tag that disagrees with the manifest would publish a release whose
+      # IDL says a different version than its name, so stop here instead.
+      - name: Check the tag matches the workspace version
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          manifest="$(sed -n '/^\[workspace.package\]/,/^\[/p' Cargo.toml \
+            | sed -n 's/^version = "\(.*\)"/\1/p' | head -1)"
+          echo "tag=$tag manifest=$manifest"
+          if [ "$tag" != "$manifest" ]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match workspace version $manifest"
+            exit 1
+          fi
+
+      - name: Install Solana ${{ env.SOLANA_VERSION }}
+        run: |
+          sh -c "$(curl -sSfL https://release.anza.xyz/v${SOLANA_VERSION}/install)"
+          echo "$HOME/.local/share/solana/install/active_release/bin" >> "$GITHUB_PATH"
+
+      - name: Install Anchor ${{ env.ANCHOR_VERSION }}
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/anchor" \
+            "https://github.com/solana-foundation/anchor/releases/download/v${ANCHOR_VERSION}/anchor-${ANCHOR_VERSION}-x86_64-unknown-linux-gnu"
+          install -m 755 "$RUNNER_TEMP/anchor" /usr/local/bin/anchor
+          anchor --version
+
+      # See the note in ci.yml: the deploy keypair is a build artifact, the
+      # program ID in the source is the real one.
+      - name: Build
+        run: anchor build --ignore-keys
+
+      # The IDL in the release has to be the committed one, or clients built
+      # against the snapshot would not match the binary being shipped.
+      - name: Check the IDL against the committed snapshot
+        run: python3 -I scripts/check_idl.py
+
+      - name: Collect the artefacts
+        id: artefacts
+        run: |
+          mkdir -p dist
+          cp target/deploy/escrow.so dist/escrow.so
+          cp idl/escrow.json dist/escrow.json
+          cd dist
+          sha256sum escrow.so escrow.json > checksums.txt
+          echo "so_sha256=$(sha256sum escrow.so | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          echo "so_size=$(wc -c < escrow.so | tr -d ' ')" >> "$GITHUB_OUTPUT"
+
+      - name: Write the release notes
+        run: |
+          localnet="$(sed -n '/^\[programs.localnet\]/,/^\[/p' Anchor.toml \
+            | sed -n 's/^escrow = "\(.*\)"/\1/p' | head -1)"
+          devnet="$(sed -n '/^\[programs.devnet\]/,/^\[/p' Anchor.toml \
+            | sed -n 's/^escrow = "\(.*\)"/\1/p' | head -1)"
+
+          {
+            echo "## Program IDs"
+            echo
+            echo "| Cluster | Program ID |"
+            echo "| --- | --- |"
+            echo "| localnet | \`${localnet:-unset}\` |"
+            echo "| devnet | \`${devnet:-unset}\` |"
+            echo
+            echo "## Artefacts"
+            echo
+            echo "| File | What it is |"
+            echo "| --- | --- |"
+            echo "| \`escrow.so\` | the compiled program, ${{ steps.artefacts.outputs.so_size }} bytes |"
+            echo "| \`escrow.json\` | the IDL clients are generated from |"
+            echo "| \`checksums.txt\` | sha256 of both |"
+            echo
+            echo "\`escrow.so\` sha256: \`${{ steps.artefacts.outputs.so_sha256 }}\`"
+            echo
+            echo "Built with Anchor ${ANCHOR_VERSION} and Solana ${SOLANA_VERSION}."
+            echo
+            echo "## Changes"
+            echo
+            echo "See [CHANGELOG.md](https://github.com/${GITHUB_REPOSITORY}/blob/${GITHUB_REF_NAME}/CHANGELOG.md)."
+          } > notes.md
+
+          cat notes.md
+
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          prerelease=""
+          case "$GITHUB_REF_NAME" in
+            *-alpha*|*-beta*|*-rc*) prerelease="--prerelease" ;;
+          esac
+          gh release create "$GITHUB_REF_NAME" \
+            --title "$GITHUB_REF_NAME" \
+            --notes-file notes.md \
+            $prerelease \
+            dist/escrow.so dist/escrow.json dist/checksums.txt
+
+      # The SDK repo tests itself against the new binary before anything merges
+      # there. This needs a token that can dispatch to that repo; without one
+      # the release still stands and the SDK can be pointed at it by hand, so a
+      # missing secret is a warning rather than a failure.
+      - name: Tell the SDK repo
+        env:
+          GH_TOKEN: ${{ secrets.SDK_DISPATCH_TOKEN }}
+        run: |
+          if [ -z "${GH_TOKEN:-}" ]; then
+            echo "::warning::SDK_DISPATCH_TOKEN is not set, so ${SDK_REPO} was not notified."
+            exit 0
+          fi
+          gh api "repos/${SDK_REPO}/dispatches" \
+            --method POST \
+            --field event_type=escrow-program-release \
+            --field "client_payload[tag]=${GITHUB_REF_NAME}" \
+            --field "client_payload[so_sha256]=${{ steps.artefacts.outputs.so_sha256 }}" \
+            --field "client_payload[release_url]=https://github.com/${GITHUB_REPOSITORY}/releases/tag/${GITHUB_REF_NAME}"
+          echo "Notified ${SDK_REPO}."

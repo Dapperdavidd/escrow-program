@@ -1,0 +1,215 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  # Pinned to match Anchor.toml. Both files have to move together.
+  SOLANA_VERSION: 3.1.14
+  ANCHOR_VERSION: 1.2.2
+
+jobs:
+  lint:
+    name: fmt + clippy
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: lint-${{ hashFiles('**/Cargo.lock', 'rust-toolchain.toml') }}
+          restore-keys: lint-
+
+      - run: cargo fmt --all --check
+
+      # --all-targets covers the test crates and the fuzz harness, not just the
+      # program.
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+
+  program:
+    name: Build program
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Solana ${{ env.SOLANA_VERSION }}
+        run: |
+          sh -c "$(curl -sSfL https://release.anza.xyz/v${SOLANA_VERSION}/install)"
+          echo "$HOME/.local/share/solana/install/active_release/bin" >> "$GITHUB_PATH"
+
+      - name: Install Anchor ${{ env.ANCHOR_VERSION }}
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/anchor" \
+            "https://github.com/solana-foundation/anchor/releases/download/v${ANCHOR_VERSION}/anchor-${ANCHOR_VERSION}-x86_64-unknown-linux-gnu"
+          install -m 755 "$RUNNER_TEMP/anchor" /usr/local/bin/anchor
+          anchor --version
+
+      - name: Cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: program-${{ hashFiles('**/Cargo.lock', 'rust-toolchain.toml') }}
+          restore-keys: program-
+
+      # target/deploy/escrow-keypair.json is a build artifact and is not
+      # committed, so Anchor mints a throwaway one here whose public key will
+      # not match declare_id!. The ID in the source is the real one, and
+      # --ignore-keys stops the mismatch against a throwaway from failing the
+      # build. Never answer this with `anchor keys sync`: that rewrites the
+      # committed program ID to the throwaway.
+      - name: Build
+        run: anchor build --ignore-keys
+
+      - name: Upload program
+        uses: actions/upload-artifact@v4
+        with:
+          name: program
+          path: |
+            target/deploy/escrow.so
+            target/idl/escrow.json
+          if-no-files-found: error
+
+  idl:
+    name: Client contract
+    needs: program
+    runs-on: ubuntu-latest
+    steps:
+      # The changelog half of the check diffs against the base branch, so the
+      # history has to be there.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Download program
+        uses: actions/download-artifact@v4
+        with:
+          name: program
+          path: target
+
+      # --base-ref is only passed on a pull request. On a push to main there is
+      # nothing to compare against, so only the "snapshot is current" half runs.
+      - name: Check the IDL against the committed snapshot
+        run: |
+          if [ -n "${{ github.base_ref }}" ]; then
+            git fetch --no-tags --depth=0 origin "${{ github.base_ref }}"
+            python3 -I scripts/check_idl.py --base-ref "origin/${{ github.base_ref }}"
+          else
+            python3 -I scripts/check_idl.py
+          fi
+
+  test:
+    name: Tests
+    needs: program
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # The LiteSVM harness reads target/deploy/escrow.so off disk, so the
+      # compiled program comes from the build job rather than being rebuilt.
+      - name: Download program
+        uses: actions/download-artifact@v4
+        with:
+          name: program
+          path: target
+
+      - name: Cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: test-${{ hashFiles('**/Cargo.lock', 'rust-toolchain.toml') }}
+          restore-keys: test-
+
+      # Integration tests, signer matrix, end-to-end scenarios, and the fuzz
+      # harness at its low local case count.
+      - run: cargo test --workspace
+
+  fuzz:
+    name: Fuzz
+    needs: program
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download program
+        uses: actions/download-artifact@v4
+        with:
+          name: program
+          path: target
+
+      - name: Cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: fuzz-${{ hashFiles('**/Cargo.lock', 'rust-toolchain.toml') }}
+          restore-keys: fuzz-
+
+      # proptest reads PROPTEST_CASES itself and it overrides the case count the
+      # test sets, so the same test that runs 128 sequences locally runs 10,000
+      # here.
+      - name: Fuzz the invariants
+        env:
+          PROPTEST_CASES: 10000
+        run: cargo test -p escrow-fuzz --profile fuzz
+
+      # A failure is only actionable with the seed, which proptest writes to its
+      # regressions file.
+      - name: Upload failing seeds
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: proptest-regressions
+          path: fuzz/tests/*.proptest-regressions
+          if-no-files-found: ignore
+
+  bench:
+    name: Compute units
+    needs: program
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download program
+        uses: actions/download-artifact@v4
+        with:
+          name: program
+          path: target
+
+      - name: Cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: bench-${{ hashFiles('**/Cargo.lock', 'rust-toolchain.toml') }}
+          restore-keys: bench-
+
+      # Compute units are VM bookkeeping, so the figures do not depend on how
+      # fast the runner is or on the host optimisation level. Fails on a drift
+      # of more than 10% in either direction against bench/baseline.json.
+      - name: Check compute units against the baseline
+        run: cargo run -p escrow-bench -- --check

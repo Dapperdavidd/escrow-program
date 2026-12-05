@@ -1349,6 +1349,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "escrow-bench"
+version = "0.1.0"
+dependencies = [
+ "escrow",
+ "escrow-tests",
+ "litesvm",
+ "serde_json",
+]
+
+[[package]]
 name = "escrow-fuzz"
 version = "0.1.0"
 dependencies = [

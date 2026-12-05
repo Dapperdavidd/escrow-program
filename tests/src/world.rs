@@ -69,26 +69,47 @@ pub struct World {
     pub mint: Pubkey,
     pub token_program: Pubkey,
     wallets: HashMap<Pubkey, Arc<Keypair>>,
+    /// Counter behind the keypairs in a deterministic world. `None` in a normal
+    /// one, where keypairs are random. See [`World::deterministic`].
+    key_counter: Option<u32>,
 }
 
 impl World {
     /// A world using the original SPL Token program, which is what a real USDC
     /// deal would use today.
     pub fn new() -> Self {
-        let mut world = Self::bare();
+        let mut world = Self::bare(None);
+        world.mint = world.create_spl_mint();
+        world
+    }
+
+    /// A world whose keypairs come from a counter rather than from randomness,
+    /// so every address is the same on every run.
+    ///
+    /// This exists for the compute-unit benchmarks. Anchor derives the escrow
+    /// and vault PDAs on chain with `bump` and no explicit value, so the
+    /// program loops over `create_program_address` until it finds the canonical
+    /// bump, and how many times round that loop it goes depends on the buyer's
+    /// public key. With random keypairs the same instruction costs up to 1,500
+    /// units more or less from one run to the next, which is noise in a
+    /// regression check. The tests use [`World::new`]: they assert on
+    /// behaviour, not on cost, and random addresses are the better default
+    /// there.
+    pub fn deterministic() -> Self {
+        let mut world = Self::bare(Some(0));
         world.mint = world.create_spl_mint();
         world
     }
 
     /// A world using Token-2022, with the given extensions on the mint.
     pub fn new_token_2022(extensions: &[MintExtension]) -> Self {
-        let mut world = Self::bare();
+        let mut world = Self::bare(None);
         world.token_program = spl_token_2022::ID;
         world.mint = world.create_token_2022_mint(extensions);
         world
     }
 
-    fn bare() -> Self {
+    fn bare(key_counter: Option<u32>) -> Self {
         let mut svm = LiteSVM::new();
         svm.add_program(escrow::ID, &program_binary())
             .expect("the escrow program should load");
@@ -103,6 +124,7 @@ impl World {
             mint: Pubkey::default(),
             token_program: spl_token::ID,
             wallets: HashMap::new(),
+            key_counter,
         };
 
         world.payer = world.new_wallet();
@@ -114,9 +136,23 @@ impl World {
         world
     }
 
+    /// A fresh keypair: random normally, derived from the counter in a
+    /// deterministic world.
+    fn new_keypair(&mut self) -> Keypair {
+        match &mut self.key_counter {
+            None => Keypair::new(),
+            Some(counter) => {
+                *counter += 1;
+                let mut seed = [0u8; 32];
+                seed[..4].copy_from_slice(&counter.to_le_bytes());
+                Keypair::new_from_array(seed)
+            }
+        }
+    }
+
     /// Adds a funded wallet the world can sign for, and returns its address.
     pub fn new_wallet(&mut self) -> Pubkey {
-        let wallet = Arc::new(Keypair::new());
+        let wallet = Arc::new(self.new_keypair());
         let address = wallet.pubkey();
         self.svm
             .airdrop(&address, 10 * ONE_SOL)
@@ -175,7 +211,7 @@ impl World {
     /// Creates an empty token account on a mint other than the world's, for the
     /// tests that check an escrow refuses a foreign mint.
     pub fn token_account_on(&mut self, mint: Pubkey, owner: Pubkey) -> Pubkey {
-        let account = Keypair::new();
+        let account = self.new_keypair();
         let space = self.token_account_space(&mint);
         let rent = self.svm.minimum_balance_for_rent_exemption(space);
 
@@ -295,7 +331,7 @@ impl World {
     }
 
     fn create_spl_mint(&mut self) -> Pubkey {
-        let mint = Keypair::new();
+        let mint = self.new_keypair();
         let space = spl_token::state::Mint::LEN;
         let rent = self.svm.minimum_balance_for_rent_exemption(space);
 
@@ -318,7 +354,7 @@ impl World {
     }
 
     fn create_token_2022_mint(&mut self, extensions: &[MintExtension]) -> Pubkey {
-        let mint = Keypair::new();
+        let mint = self.new_keypair();
         let address = mint.pubkey();
         let authority = self.payer;
 

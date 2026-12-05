@@ -90,13 +90,36 @@ A fuzz harness checks these invariants after every instruction in random sequenc
 
 ### Compute units
 
-_Published once the benchmarks run._
+Measured against the compiled program in LiteSVM, on a deal of 3 milestones
+(10,000 / 8,000 / 7,000 USDC) with a 30-day deadline and a 7-day review window.
+Regenerate with `cargo run -p escrow-bench -- --update`.
+
+| Instruction | Compute units |
+| --- | --- |
+| `create_escrow` | 35,372 |
+| `fund` | 21,666 |
+| `cancel_unfunded` | 16,000 |
+| `mark_delivered` | 9,256 |
+| `release` | 24,090 |
+| `claim_after_review` | 24,223 |
+| `open_dispute` | 8,975 |
+| `resolve_dispute` | 36,024 |
+| `refund_expired` | 29,665 |
+| `close_escrow` | 16,026 |
+
+`create_escrow` is the most expensive because it initialises both accounts and
+vets the mint; `resolve_dispute` because it makes two transfers. `refund_expired`
+scales with the number of pending milestones, the figure above being all three.
+All of them sit well inside the 200,000-unit default limit, so no client needs a
+compute budget instruction.
 
 ## Releases and the SDK
 
 The Rust SDK lives in its own repo: [escrow-rust-sdk](https://github.com/Dapperdavidd/escrow-rust-sdk). The two repos connect through releases, not shared code.
 
 Every version tag publishes a GitHub release with the IDL, the compiled `.so` and its hash, and the program IDs per cluster. The release workflow then notifies the SDK repo, which tests itself against the new binary before anything merges.
+
+`.github/workflows/release.yml` runs on any `v*` tag. It refuses a tag that disagrees with the workspace version, and it re-runs the client contract check, so a release cannot ship a binary and an IDL that do not match. Notifying the SDK repo needs an `SDK_DISPATCH_TOKEN` secret with permission to dispatch there; without it the release still publishes and the step logs a warning.
 
 ## Repo layout
 
@@ -106,6 +129,8 @@ programs/escrow-pino/   Pinocchio port (stretch)
 tests/                  LiteSVM integration tests, signer matrix
 fuzz/                   fuzz harness
 bench/                  compute-unit benchmarks and baseline
+idl/escrow.json         committed IDL, the client contract
+scripts/                IDL check and refresh
 docs/DESIGN.md          account layout, state machine, decisions
 docs/THREAT_MODEL.md
 CHANGELOG.md
@@ -113,11 +138,11 @@ CHANGELOG.md
 
 ## Roadmap
 
-- [ ] **M1. Core program:** `create_escrow`, `fund`, `release` (full and partial), `close_escrow` end to end; `docs/DESIGN.md`
-- [ ] **M2. Delivery, disputes, refunds:** remaining instructions, every error code tested, signer matrix passing
-- [ ] **M3. Security pass:** threat model complete, fuzzing invariants over 10,000+ sequences in CI, Token-2022 extension policy enforced
+- [x] **M1. Core program:** `create_escrow`, `fund`, `release` (full and partial), `close_escrow` end to end; `docs/DESIGN.md`
+- [x] **M2. Delivery, disputes, refunds:** remaining instructions, every error code tested, signer matrix passing
+- [x] **M3. Security pass:** threat model complete, fuzzing invariants over 10,000+ sequences in CI, Token-2022 extension policy enforced
 - [ ] **M4. Release pipeline:** tagged releases with IDL, binary and program IDs; SDK repo notified on release
-- [ ] **M5. Polish:** devnet deployment with a verifiable build, compute-unit table, CI regression check
+- [ ] **M5. Polish:** devnet deployment with a verifiable build, compute-unit table, CI regression check — table and regression check done, deployment outstanding
 - [ ] **Stretch:** Pinocchio port of the hot instructions with a side-by-side compute-unit comparison
 
 ## Out of scope for v1

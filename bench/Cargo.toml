@@ -1,0 +1,20 @@
+[package]
+name = "escrow-bench"
+description = "Compute-unit benchmarks for the escrow program"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[[bin]]
+name = "escrow-bench"
+path = "src/main.rs"
+
+[dependencies]
+escrow = { workspace = true, features = ["no-entrypoint"] }
+escrow-tests = { workspace = true }
+litesvm = { workspace = true }
+serde_json = { workspace = true }
+
+[lints.clippy]
+result_large_err = "allow"
