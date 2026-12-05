@@ -81,6 +81,41 @@ the IDL is not yet frozen.
 - `docs/THREAT_MODEL.md` — 22 threats, each linked to the test that proves the
   mitigation, plus the residual risks that are accepted rather than fixed.
 
+### Changed
+
+- The program ID is now `HRzHDTzf8JGePsqPWykkMzRSP1W7HxC9sqQaLM8Y4Rcb`.
+
+  The previous value was a placeholder written in when the program was
+  scaffolded. No keypair for it existed anywhere, and nothing was deployed at it
+  on devnet or mainnet, so the address could never have been deployed to or
+  upgraded. Nothing was lost by changing it, and nothing published depended on
+  it; had it been found after a release, the fix would have been a breaking
+  change to every client.
+
+  The keypair now exists and lives outside the repo, because `target/` is
+  ignored and anything inside it goes when it is deleted. See the README for
+  where it belongs at build and deploy time.
+
+  The program ID feeds `find_program_address`, so this moved the compute figures
+  as well as `idl/escrow.json`; both were regenerated.
+
+- The program build pins `--arch v0` and `--tools-version v1.57`.
+
+  Anchor 1.2.2 defaults to `--arch v3` where 1.0.2 defaulted to v0, so which
+  SBPF bytecode the build emitted depended on which Anchor happened to be
+  installed. v3 is not loadable by LiteSVM or by mainnet today, so the test
+  harness stopped being able to load the program at all
+  (`Instruction(InvalidAccountData)`), and a release built that way could not
+  have been deployed.
+
+  The toolchain is pinned for a related reason: the compute figures are measured
+  against the bytecode, and they moved by about 17% between platform-tools v1.52
+  and v1.57 — well past the 10% the regression check allows. Unpinned, that
+  check would fail on a drift nobody could act on.
+
+  Both workflows and `scripts/update_idl.sh` pin both flags, and the README
+  explains why neither is optional.
+
 ### Known gaps
 
 - Not deployed to any cluster, and no verifiable build.

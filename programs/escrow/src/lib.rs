@@ -26,7 +26,7 @@ pub use events::*;
 pub use instructions::*;
 pub use state::*;
 
-declare_id!("GKt38gMTL8oem2nBvqkfB8EovVMF2gZmMZvNtHe2ngXB");
+declare_id!("HRzHDTzf8JGePsqPWykkMzRSP1W7HxC9sqQaLM8Y4Rcb");
 
 #[program]
 pub mod escrow {

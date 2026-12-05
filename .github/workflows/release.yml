@@ -52,7 +52,14 @@ jobs:
       # See the note in ci.yml: the deploy keypair is a build artifact, the
       # program ID in the source is the real one.
       - name: Build
-        run: anchor build --ignore-keys
+      # --arch v0 is pinned on purpose. Anchor 1.2.2 defaults to v3, which is
+      # SBPF bytecode neither LiteSVM nor mainnet loads today, and Anchor 1.0.2
+      # defaulted to v0 — so unpinned, the bytecode depends on which Anchor the
+      # runner happens to resolve.
+      # --tools-version is pinned for the same reason: the compute baseline is
+      # measured against this bytecode, and the figures moved about 17% between
+      # platform-tools v1.52 and v1.57, more than the 10% the check allows.
+        run: anchor build --ignore-keys --arch v0 --tools-version v1.57
 
       # The IDL in the release has to be the committed one, or clients built
       # against the snapshot would not match the binary being shipped.

@@ -339,11 +339,15 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         Some("--update") => {
+            // Read the old baseline first, so the table shows what re-baselining
+            // actually changed rather than comparing against what was just
+            // written.
+            let previous = load_baseline();
             if let Err(error) = write_baseline(&measurements) {
                 eprintln!("could not write the baseline: {error}");
                 return ExitCode::FAILURE;
             }
-            print_table(&measurements, load_baseline().as_ref());
+            print_table(&measurements, previous.as_ref());
             println!("\nWrote {}.", baseline_path().display());
             ExitCode::SUCCESS
         }

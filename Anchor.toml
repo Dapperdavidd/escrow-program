@@ -7,10 +7,10 @@ resolution = true
 skip-lint = false
 
 [programs.localnet]
-escrow = "GKt38gMTL8oem2nBvqkfB8EovVMF2gZmMZvNtHe2ngXB"
+escrow = "HRzHDTzf8JGePsqPWykkMzRSP1W7HxC9sqQaLM8Y4Rcb"
 
 [programs.devnet]
-escrow = "GKt38gMTL8oem2nBvqkfB8EovVMF2gZmMZvNtHe2ngXB"
+escrow = "HRzHDTzf8JGePsqPWykkMzRSP1W7HxC9sqQaLM8Y4Rcb"
 
 [provider]
 cluster = "localnet"
