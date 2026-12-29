@@ -17,14 +17,17 @@ set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$root"
 
-# --arch v0: Anchor 1.2.2 defaults to v3, which is SBPF bytecode that neither
-# LiteSVM nor mainnet will load today, and Anchor 1.0.2 defaulted to v0. Leaving
-# it unpinned makes the bytecode depend on which Anchor happens to be installed.
-# --tools-version is pinned for the same reason: the compute baseline is
+# --arch v3: Agave 4.x validates a new deployment against the newest enabled
+# SBPF version, so a v0 upload is refused outright even though those clusters
+# still execute v0 programs deployed earlier. Anchor 1.2.2 already defaults to
+# v3 and 1.0.2 defaulted to v0, so leaving it unpinned makes the bytecode depend
+# on which Anchor happens to be installed. Loading v3 in the harness needs
+# litesvm 0.18 or newer.
+# --tools-version is pinned for an unrelated reason: the compute baseline is
 # measured against this bytecode, and the figures moved by about 17% between
 # platform-tools v1.52 and v1.57 — more than the 10% the check allows.
 echo "Building the program..."
-anchor build --ignore-keys --arch v0 --tools-version v1.57
+anchor build --ignore-keys --arch v3 --tools-version v1.57
 
 if [[ ! -f target/idl/escrow.json ]]; then
   echo "error: the build did not produce target/idl/escrow.json" >&2

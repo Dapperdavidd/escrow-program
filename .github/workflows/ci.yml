@@ -12,7 +12,7 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   # Pinned to match Anchor.toml. Both files have to move together.
-  SOLANA_VERSION: 3.1.14
+  SOLANA_VERSION: 4.4.2
   ANCHOR_VERSION: 1.2.2
 
 jobs:
@@ -75,14 +75,19 @@ jobs:
       # build. Never answer this with `anchor keys sync`: that rewrites the
       # committed program ID to the throwaway.
       - name: Build
-      # --arch v0 is pinned on purpose. Anchor 1.2.2 defaults to v3, which is
-      # SBPF bytecode neither LiteSVM nor mainnet loads today, and Anchor 1.0.2
-      # defaulted to v0 — so unpinned, the bytecode depends on which Anchor the
-      # runner happens to resolve.
-      # --tools-version is pinned for the same reason: the compute baseline is
-      # measured against this bytecode, and the figures moved about 17% between
-      # platform-tools v1.52 and v1.57, more than the 10% the check allows.
-        run: anchor build --ignore-keys --arch v0 --tools-version v1.57
+      # --arch v3 is pinned on purpose. Agave 4.x validates a new deployment
+      # against the newest enabled SBPF version, so a v0 upload is refused
+      # outright ("Detected sbpf_version required by the executable which are
+      # not enabled") even though those clusters still execute v0 programs
+      # deployed earlier. Anchor 1.2.2 already defaults to v3 and 1.0.2
+      # defaulted to v0, so unpinned the bytecode depends on which Anchor the
+      # runner happens to resolve. Loading v3 in the harness needs litesvm 0.18
+      # or newer.
+      # --tools-version is pinned for an unrelated reason: the compute baseline
+      # is measured against this bytecode, and the figures moved about 17%
+      # between platform-tools v1.52 and v1.57, more than the 10% the check
+      # allows.
+        run: anchor build --ignore-keys --arch v3 --tools-version v1.57
 
       - name: Upload program
         uses: actions/upload-artifact@v4

@@ -467,7 +467,7 @@ fn program_binary() -> Vec<u8> {
         .join("target/deploy/escrow.so");
     std::fs::read(&path).unwrap_or_else(|_| {
         panic!(
-            "{} is missing. Run `anchor build --arch v0` before the tests.",
+            "{} is missing. Run `anchor build --arch v3` before the tests.",
             path.display()
         )
     })
