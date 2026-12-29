@@ -91,7 +91,7 @@ A fuzz harness checks these invariants after every instruction in random sequenc
 ### Running it
 
 ```sh
-anchor build --arch v0 --tools-version v1.57                   # the .so the tests load
+anchor build --arch v3 --tools-version v1.57                   # the .so the tests load
 cargo test --workspace                                         # tests, signer matrix, 128 fuzz cases
 PROPTEST_CASES=10000 cargo test -p escrow-fuzz --profile fuzz   # the sweep CI runs
 cargo run -p escrow-bench                                      # compute units
@@ -100,7 +100,13 @@ python3 scripts/check_idl.py                                   # client contract
 
 Neither build flag is optional, and every build site in the repo pins both.
 
-`--arch v0` picks the SBPF bytecode version. Anchor 1.2.2 defaults to `--arch v3`, which neither LiteSVM nor mainnet loads today, while Anchor 1.0.2 defaulted to v0 — so left unpinned, the bytecode depends on which Anchor is installed, and the tests fail to load the program at all with `InvalidAccountData`.
+Built with Anchor 1.2.2, agave 4.4.2 and Rust 1.97.1, the last pinned in
+`rust-toolchain.toml`. Anza stopped publishing macOS binaries after agave 4.4.2,
+so on an Apple machine that is the newest CLI available — it deploys to the
+4.5.x clusters without trouble, but note that an older CLI will refuse to upload
+a v3 binary at all, before it ever reaches the network.
+
+`--arch v3` picks the SBPF bytecode version. Agave 4.x validates a *new deployment* against the newest enabled SBPF version, so a v0 binary is refused outright with `Detected sbpf_version required by the executable which are not enabled`, even though those clusters still happily execute v0 programs that were deployed earlier. Anchor 1.2.2 already defaults to v3 and Anchor 1.0.2 defaulted to v0, so left unpinned the bytecode depends on which Anchor is installed. Loading v3 in the test harness needs litesvm 0.18 or newer; 0.10 fails with `InvalidAccountData`.
 
 `--tools-version` pins the compiler. The compute figures below are measured against this bytecode, and they moved by about 17% between platform-tools v1.52 and v1.57 — well past the 10% the regression check allows — so an unpinned toolchain would fail that check for no reason anyone could act on.
 
@@ -112,30 +118,63 @@ Regenerate with `cargo run -p escrow-bench -- --update`.
 
 | Instruction | Compute units |
 | --- | --- |
-| `create_escrow` | 29,352 |
-| `fund` | 20,871 |
-| `cancel_unfunded` | 15,291 |
-| `mark_delivered` | 8,682 |
-| `release` | 23,104 |
-| `claim_after_review` | 23,273 |
-| `open_dispute` | 8,510 |
-| `resolve_dispute` | 34,816 |
-| `refund_expired` | 28,195 |
-| `close_escrow` | 15,301 |
+| `create_escrow` | 25,333 |
+| `fund` | 14,768 |
+| `cancel_unfunded` | 12,359 |
+| `mark_delivered` | 8,665 |
+| `release` | 16,999 |
+| `claim_after_review` | 17,171 |
+| `open_dispute` | 8,493 |
+| `resolve_dispute` | 22,634 |
+| `refund_expired` | 22,087 |
+| `close_escrow` | 12,369 |
 
-`resolve_dispute` is the most expensive, because it is the only instruction that
-makes two transfers. `create_escrow` is next, initialising both accounts and
-vetting the mint. `refund_expired` scales with the number of pending milestones,
-the figure above being all three of them. All of them sit well inside the
-200,000-unit default limit, so no client needs a compute budget instruction.
+`create_escrow` is the most expensive, initialising both accounts and vetting
+the mint. `resolve_dispute` is next, because it is the only instruction that
+makes two transfers. `refund_expired` scales with the number of pending
+milestones, the figure above being all three of them. All of them sit well
+inside the 200,000-unit default limit, so no client needs a compute budget
+instruction.
+
+These are v3 figures. Moving from SBPFv0 to v3 cut 14% to 35% off every
+instruction that makes a token CPI and left the two that make none within 0.2%,
+so the saving is in call handling rather than in anything this program does
+differently.
 
 ## Releases and the SDK
 
-The Rust SDK lives in its own repo: [escrow-rust-sdk](https://github.com/Dapperdavidd/escrow-rust-sdk). The two repos connect through releases, not shared code.
+The Rust SDK will live in its own repo, [escrow-rust-sdk](https://github.com/Dapperdavidd/escrow-rust-sdk), connected to this one through releases rather than shared code. That repo does not exist yet, so the step that notifies it has nothing to talk to and the release workflow only logs a warning there.
 
 Every version tag publishes a GitHub release with the IDL, the compiled `.so` and its hash, and the program IDs per cluster. The release workflow then notifies the SDK repo, which tests itself against the new binary before anything merges.
 
 `.github/workflows/release.yml` runs on any `v*` tag. It refuses a tag that disagrees with the workspace version, and it re-runs the client contract check, so a release cannot ship a binary and an IDL that do not match. Notifying the SDK repo needs an `SDK_DISPATCH_TOKEN` secret with permission to dispatch there; without it the release still publishes and the step logs a warning.
+
+### Devnet deployment
+
+```text
+Program ID         HRzHDTzf8JGePsqPWykkMzRSP1W7HxC9sqQaLM8Y4Rcb
+ProgramData        9pUnezSkFw3dmGcGZhUoDS9UoavM7kzZBN9zrjbvuDMf
+Upgrade authority  H5MEbQkFHAw2J1T8huZn1dMxRx4QbzhZHieV2SV82qZq
+Binary             311,376 bytes, SBPFv3
+sha256             75084685ff5b9da88ef00bc5ca7c04b389486765172aea4e22c16f3fc88fc446
+```
+
+The programdata account is exactly the length of the binary. The first deploy
+reserved headroom with `--max-len 395000`, and the following upgrade resized the
+account back down to the binary's length and refunded the difference — agave 4.x
+sizes programdata to the program on upgrade, so reserving headroom up front buys
+nothing. The deployed bytecode was checked against the local build by reading it
+back off the cluster:
+
+```sh
+solana program dump HRzHDTzf8JGePsqPWykkMzRSP1W7HxC9sqQaLM8Y4Rcb onchain.so --url devnet
+shasum -a 256 onchain.so   # matches the sha256 above
+```
+
+That is a reproducibility check — two clean builds of this source with the
+pinned toolchain produce a byte-identical binary, and that binary is what is on
+chain. It is not a third-party verifiable build; the program is not registered
+with any verification service.
 
 ### The deploy keypair
 
@@ -154,7 +193,6 @@ Without it, `anchor build` mints a throwaway keypair and stops on a program ID m
 
 ```text
 programs/escrow/        Anchor program
-programs/escrow-pino/   Pinocchio port (stretch)
 tests/                  LiteSVM integration tests, signer matrix
 fuzz/                   fuzz harness
 bench/                  compute-unit benchmarks and baseline
@@ -171,7 +209,7 @@ CHANGELOG.md
 - [x] **M2. Delivery, disputes, refunds:** remaining instructions, every error code tested, signer matrix passing
 - [x] **M3. Security pass:** threat model complete, fuzzing invariants over 10,000+ sequences in CI, Token-2022 extension policy enforced
 - [ ] **M4. Release pipeline:** tagged releases with IDL, binary and program IDs; SDK repo notified on release
-- [ ] **M5. Polish:** devnet deployment with a verifiable build, compute-unit table, CI regression check — table and regression check done, deployment outstanding
+- [x] **M5. Polish:** devnet deployment, compute-unit table, CI regression check — deployed and checked against the local build by dump-and-compare, but not registered with a third-party verifiable-build service
 - [ ] **Stretch:** Pinocchio port of the hot instructions with a side-by-side compute-unit comparison
 
 ## Out of scope for v1

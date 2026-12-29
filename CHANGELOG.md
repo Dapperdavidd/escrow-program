@@ -10,8 +10,9 @@ The program's public surface is its **IDL** — instruction names, argument
 order and types, account order, account names, the `Escrow` account layout,
 event fields, and error codes. Clients and the
 [Rust SDK](https://github.com/Dapperdavidd/escrow-rust-sdk) are built against
-it, so any change a client would notice is a breaking change and needs an entry
-here. CI compares the generated IDL against the committed one and fails on a
+it — the SDK repo does not exist yet, so for now this is a rule about what the
+IDL promises rather than one with a consumer behind it. Any change a client
+would notice is a breaking change and needs an entry here. CI compares the generated IDL against the committed one and fails on a
 difference without a changelog entry.
 
 Specifically breaking, even when the Rust source looks compatible:
@@ -80,6 +81,9 @@ the IDL is not yet frozen.
   behind the decisions that are easy to misread.
 - `docs/THREAT_MODEL.md` — 22 threats, each linked to the test that proves the
   mitigation, plus the residual risks that are accepted rather than fixed.
+- Deployed to devnet at `HRzHDTzf8JGePsqPWykkMzRSP1W7HxC9sqQaLM8Y4Rcb`, with the
+  on-chain bytecode read back and checked against the local build. The README
+  records the programdata address, the upgrade authority and the hash.
 
 ### Changed
 
@@ -99,29 +103,79 @@ the IDL is not yet frozen.
   The program ID feeds `find_program_address`, so this moved the compute figures
   as well as `idl/escrow.json`; both were regenerated.
 
-- The program build pins `--arch v0` and `--tools-version v1.57`.
+- The program build pins `--arch v3` and `--tools-version v1.57`.
 
-  Anchor 1.2.2 defaults to `--arch v3` where 1.0.2 defaulted to v0, so which
-  SBPF bytecode the build emitted depended on which Anchor happened to be
-  installed. v3 is not loadable by LiteSVM or by mainnet today, so the test
-  harness stopped being able to load the program at all
-  (`Instruction(InvalidAccountData)`), and a release built that way could not
-  have been deployed.
+  This entry previously recorded a pin on `--arch v0`, justified by v3 not
+  being loadable. That was half right and drew the wrong conclusion. Agave 4.x
+  validates a *new deployment* against the newest enabled SBPF version, so a v0
+  upload is refused outright with `Detected sbpf_version required by the
+  executable which are not enabled` — while the same clusters keep executing v0
+  programs deployed earlier, which is why Token-2022 and the associated token
+  program still run on devnet as v0. The v0 pin could never have reached any
+  cluster; it was only ever a local-test pin.
 
-  The toolchain is pinned for a related reason: the compute figures are measured
-  against the bytecode, and they moved by about 17% between platform-tools v1.52
-  and v1.57 — well past the 10% the regression check allows. Unpinned, that
-  check would fail on a drift nobody could act on.
+  Anchor 1.2.2 already defaults to v3 and 1.0.2 defaulted to v0, so the flag
+  stays pinned for the original reason as well: unpinned, the emitted bytecode
+  depends on which Anchor happens to be installed.
+
+  The toolchain is pinned for an unrelated reason: the compute figures are
+  measured against the bytecode, and they moved by about 17% between
+  platform-tools v1.52 and v1.57 — well past the 10% the regression check
+  allows. Unpinned, that check would fail on a drift nobody could act on.
 
   Both workflows and `scripts/update_idl.sh` pin both flags, and the README
   explains why neither is optional.
 
+- The host toolchain moved to agave 4.4.2 and Rust 1.97.1.
+
+  Agave 3.1.14 refuses to upload a v3 binary, failing the ELF client-side
+  before anything reaches the network, so deploying at all needed a 4.x CLI.
+  Anza stopped publishing macOS binaries after 4.4.2, so that is the newest one
+  available on an Apple machine; it deploys to the 4.5.x clusters without
+  trouble. `cargo-build-sbf` 4.5.0 defaults to platform-tools v1.57, which this
+  project already pinned.
+
+  The CLI version is itself part of the build inputs: `Anchor.toml` names the
+  solana version, and moving it from 3.1.14 to 4.4.2 changed the emitted binary
+  — the same length, different bytes. The build is deterministic either way, two
+  clean builds agreeing byte for byte, but only once the CLI is pinned too,
+  which is why `Anchor.toml`, both workflows and the README all name 4.4.2 now.
+  The devnet program was upgraded so the bytecode on chain is the one this
+  source builds.
+
+  Rust went to 1.97.1, pinned in `rust-toolchain.toml`, because the solana 4.x
+  crates that litesvm pulls in require it.
+
+- litesvm 0.10.0 to 0.18.6, with `solana-account` 4.7, `solana-message` 4.6,
+  `solana-transaction` 4.3 and `solana-system-interface` 3.3 to match.
+
+  litesvm 0.10 cannot load v3 bytecode, so the harness had to move with the
+  build. The upgrade needed no changes to the harness or to any test — only to
+  the version requirements — because litesvm keeps `solana-instruction`,
+  `solana-keypair`, `solana-signer` and `solana-program-error` on 3.x, and the
+  harness only touches those narrow surfaces.
+
+- Re-baselined the compute figures against the v3 bytecode.
+
+  Every instruction that makes a token CPI got 14% to 35% cheaper, and the two
+  that make none moved by 0.2%, so the saving is in call handling rather than
+  anything the program does differently. `create_escrow` is now the most
+  expensive instruction at 25,333 units; under v0 that was `resolve_dispute`.
+
 ### Known gaps
 
-- Not deployed to any cluster, and no verifiable build.
+- Not deployed to mainnet, and not registered with any third-party
+  verifiable-build service. The devnet deployment is checked by
+  dump-and-compare against the local build, which proves the bytecode on chain
+  matches this source and toolchain, but nothing third parties can verify
+  independently.
 - Nothing has run in CI yet. Both workflows are written but no push has
   exercised them, so they are unproven against a real runner.
-- The release workflow has never run either, and the half of it that notifies
-  the SDK repo needs an `SDK_DISPATCH_TOKEN` secret and a listener on that side.
-  Without the secret a release still publishes; the SDK just is not told.
+- The release workflow has never run either, and the SDK repo it dispatches to
+  does not exist yet, so that step has nothing to notify. Without the
+  `SDK_DISPATCH_TOKEN` secret a release still publishes; the step only logs a
+  warning.
+- The devnet upgrade authority is a plain keypair, not a multisig. That is
+  residual risk #1 in the threat model, accepted on devnet and still open for
+  mainnet.
 - No Pinocchio port of the hot instructions (a stretch goal).
