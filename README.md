@@ -143,7 +143,7 @@ differently.
 
 ## Releases and the SDK
 
-The Rust SDK lives in its own repo, [escrow-rust-sdk](https://github.com/Dapperdavidd/escrow-rust-sdk), connected to this one through releases rather than shared code. It has a workflow listening for a release dispatch from here, and another that can be triggered by hand with a tag. Nothing has been published from this repo yet — no tags, no releases — so that path is ready but unexercised, and `SDK_DISPATCH_TOKEN` is unset, so until it is set a release logs a warning instead of notifying and the SDK has to be pointed at a release by hand.
+The Rust SDK lives in its own repo, [escrow-rust-sdk](https://github.com/Dapperdavidd/escrow-rust-sdk), connected to this one through releases rather than shared code. It has a workflow listening for a release dispatch from here, and another that can be triggered by hand with a tag. The `v0.1.0` release published `escrow.so`, `escrow.json` and their checksums, but `SDK_DISPATCH_TOKEN` is unset, so the run logged a warning instead of notifying and the SDK's listener has not run yet. Until the secret is set, point the SDK at a release with its manual `workflow_dispatch`.
 
 Every version tag publishes a GitHub release with the IDL, the compiled `.so` and its hash, and the program IDs per cluster. The release workflow then notifies the SDK repo, which tests itself against the new binary before anything merges.
 
@@ -208,7 +208,7 @@ CHANGELOG.md
 - [x] **M1. Core program:** `create_escrow`, `fund`, `release` (full and partial), `close_escrow` end to end; `docs/DESIGN.md`
 - [x] **M2. Delivery, disputes, refunds:** remaining instructions, every error code tested, signer matrix passing
 - [x] **M3. Security pass:** threat model complete, fuzzing invariants over 10,000+ sequences in CI, Token-2022 extension policy enforced
-- [ ] **M4. Release pipeline:** tagged releases with IDL, binary and program IDs; SDK repo notified on release
+- [ ] **M4. Release pipeline:** tagged releases with IDL, binary and program IDs; SDK repo notified on release — `v0.1.0` published the binary, IDL and checksums, but the notification needs `SDK_DISPATCH_TOKEN`, which is unset, so that half is still outstanding
 - [x] **M5. Polish:** devnet deployment, compute-unit table, CI regression check — deployed and checked against the local build by dump-and-compare, but not registered with a third-party verifiable-build service
 - [ ] **Stretch:** Pinocchio port of the hot instructions with a side-by-side compute-unit comparison
 
