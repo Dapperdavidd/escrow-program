@@ -10,10 +10,10 @@ The program's public surface is its **IDL** — instruction names, argument
 order and types, account order, account names, the `Escrow` account layout,
 event fields, and error codes. Clients and the
 [Rust SDK](https://github.com/Dapperdavidd/escrow-rust-sdk) are built against
-it, and as of this release the SDK is a real consumer: its suite runs against
-every IDL and binary published here, so a breaking change breaks a build that
-exists. Any change a client would notice is a breaking change and needs an
-entry here. CI compares the generated IDL against the committed one and fails on a
+it, and the SDK is wired to consume what this repo publishes: it has a workflow
+that runs its suite on a release dispatch from here. Nothing has been published
+yet, so that path is ready rather than exercised. Any change a client would
+notice is a breaking change and needs an entry here. CI compares the generated IDL against the committed one and fails on a
 difference without a changelog entry.
 
 Specifically breaking, even when the Rust source looks compatible:
@@ -36,8 +36,9 @@ Nothing yet.
 ## [0.1.0] - 2026-12-30
 
 The first tagged release, and the point the IDL is frozen at: everything the
-IDL names is now a compatibility promise, and the Rust SDK's suite runs against
-the binary and IDL published with this tag. Deployed to devnet at
+IDL names is now a compatibility promise. The Rust SDK is set up to run its
+suite against the binary and IDL published with this tag, though this entry is
+written ahead of the tag and that has not happened yet. Deployed to devnet at
 `HRzHDTzf8JGePsqPWykkMzRSP1W7HxC9sqQaLM8Y4Rcb`.
 
 ### Added

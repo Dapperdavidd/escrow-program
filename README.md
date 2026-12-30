@@ -143,7 +143,7 @@ differently.
 
 ## Releases and the SDK
 
-The Rust SDK will live in its own repo, [escrow-rust-sdk](https://github.com/Dapperdavidd/escrow-rust-sdk), connected to this one through releases rather than shared code. That repo does not exist yet, so the step that notifies it has nothing to talk to and the release workflow only logs a warning there.
+The Rust SDK lives in its own repo, [escrow-rust-sdk](https://github.com/Dapperdavidd/escrow-rust-sdk), connected to this one through releases rather than shared code. It has a workflow listening for a release dispatch from here, and another that can be triggered by hand with a tag. Nothing has been published from this repo yet — no tags, no releases — so that path is ready but unexercised, and `SDK_DISPATCH_TOKEN` is unset, so until it is set a release logs a warning instead of notifying and the SDK has to be pointed at a release by hand.
 
 Every version tag publishes a GitHub release with the IDL, the compiled `.so` and its hash, and the program IDs per cluster. The release workflow then notifies the SDK repo, which tests itself against the new binary before anything merges.
 
