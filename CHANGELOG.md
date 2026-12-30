@@ -10,9 +10,10 @@ The program's public surface is its **IDL** — instruction names, argument
 order and types, account order, account names, the `Escrow` account layout,
 event fields, and error codes. Clients and the
 [Rust SDK](https://github.com/Dapperdavidd/escrow-rust-sdk) are built against
-it — the SDK repo does not exist yet, so for now this is a rule about what the
-IDL promises rather than one with a consumer behind it. Any change a client
-would notice is a breaking change and needs an entry here. CI compares the generated IDL against the committed one and fails on a
+it, and as of this release the SDK is a real consumer: its suite runs against
+every IDL and binary published here, so a breaking change breaks a build that
+exists. Any change a client would notice is a breaking change and needs an
+entry here. CI compares the generated IDL against the committed one and fails on a
 difference without a changelog entry.
 
 Specifically breaking, even when the Rust source looks compatible:
@@ -30,9 +31,14 @@ appending a new variant to the end of `EscrowError`.
 
 ## [Unreleased]
 
-The program has not been released yet. Everything below is the road to the
-first tagged version; there is no deployed program to be compatible with and
-the IDL is not yet frozen.
+Nothing yet.
+
+## [0.1.0] - 2026-12-30
+
+The first tagged release, and the point the IDL is frozen at: everything the
+IDL names is now a compatibility promise, and the Rust SDK's suite runs against
+the binary and IDL published with this tag. Deployed to devnet at
+`HRzHDTzf8JGePsqPWykkMzRSP1W7HxC9sqQaLM8Y4Rcb`.
 
 ### Added
 
@@ -169,12 +175,11 @@ the IDL is not yet frozen.
   dump-and-compare against the local build, which proves the bytecode on chain
   matches this source and toolchain, but nothing third parties can verify
   independently.
-- Nothing has run in CI yet. Both workflows are written but no push has
-  exercised them, so they are unproven against a real runner.
-- The release workflow has never run either, and the SDK repo it dispatches to
-  does not exist yet, so that step has nothing to notify. Without the
-  `SDK_DISPATCH_TOKEN` secret a release still publishes; the step only logs a
-  warning.
+- The release workflow is first exercised by this tag, so it is unproven
+  against a real runner until it runs. Its notification step needs the
+  `SDK_DISPATCH_TOKEN` secret, which is not set; without it a release still
+  publishes and the step only logs a warning, so the SDK repo has to be pointed
+  at a new release by hand for now.
 - The devnet upgrade authority is a plain keypair, not a multisig. That is
   residual risk #1 in the threat model, accepted on devnet and still open for
   mainnet.
