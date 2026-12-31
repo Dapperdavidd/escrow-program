@@ -358,11 +358,13 @@ Accepted, not mitigated:
    which is the weakest form of this risk and is accepted there; it is still
    open for mainnet. The on-chain bytecode is reproducible: it is built inside a
    pinned container, and the deployed program, the published release artefact
-   and a build anyone runs themselves are byte-identical, so a reader can check
-   that the deployed rules are the ones in this source. What that does not give
-   is an attestation — the program is not registered with a third-party
-   verifiable-build service, so the check is one anybody can repeat and not one
-   a third party vouches for.
+   and a build anyone runs themselves are byte-identical. It is also a
+   registered verified build — the authority signed a PDA naming the repository
+   and commit, and an independent builder rebuilt that commit and confirmed the
+   match — so a reader can establish that the deployed rules are the ones in
+   this source without trusting anyone here. That bounds what a *silent* swap
+   can achieve: an authority who replaces the program invalidates the
+   verification, which is detectable, but nothing stops them doing it.
 2. **A dishonest arbiter.** Can award a disputed milestone entirely to either
    side. Bounded, not prevented: the money still cannot leave the two parties.
 3. **Clock drift.** `deadline` and `review_window` depend on the validator

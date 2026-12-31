@@ -215,10 +215,59 @@ build and the amd64 Linux CI runner agree byte for byte; the image only exists
 for `linux/amd64`, so on Apple silicon it runs under emulation — correct, and
 several times slower.
 
-One thing this is still not: a third-party attestation. The hash is reproducible
-by anyone, but no external verifier has registered it. `solana-verify` can do
-that with `verify-from-repo`, which writes the repository URL and commit into an
-on-chain PDA; that step has not been taken.
+### Verified build
+
+The devnet program is registered as a verified build. Two separate things make
+that up, and they are worth keeping apart:
+
+- An on-chain PDA, signed by the upgrade authority, records the repository URL
+  and the commit the bytecode was built from. That is the authority *asserting*
+  the link between this source and that program.
+- An independent builder — OtterSec's verifier, which this repo does not control
+  — cloned the repo at that commit, rebuilt it in the same container, and
+  confirmed the result matches the deployed bytecode. That is the part no one
+  here could fake.
+
+```text
+Program       HRzHDTzf8JGePsqPWykkMzRSP1W7HxC9sqQaLM8Y4Rcb
+Commit        9c3c72d94520a5bc1eaf9851bf3e9dbe548ceabb
+Program hash  f4bf4c621d86eca800913b50a51d8028ce1db893a812fda43e282a21395c36a8
+Status        https://verify-devnet.osec.io/status/HRzHDTzf8JGePsqPWykkMzRSP1W7HxC9sqQaLM8Y4Rcb
+```
+
+The verification pins that commit, not the branch tip. A later commit that does
+not touch the program still builds the same bytecode, so the registration stays
+valid; a commit that changes the program would need a deploy and a fresh
+registration.
+
+The program hash is not the sha256 of the file: `solana-verify` hashes the
+loaded executable, so it ignores the trailing padding the loader adds and is
+comparable against what is actually on chain. Check it yourself with:
+
+```sh
+solana-verify get-program-hash HRzHDTzf8JGePsqPWykkMzRSP1W7HxC9sqQaLM8Y4Rcb --url devnet
+solana-verify remote get-status --program-id HRzHDTzf8JGePsqPWykkMzRSP1W7HxC9sqQaLM8Y4Rcb --url devnet
+```
+
+To re-register after a deploy, note that `--remote` is deprecated in
+solana-verify 0.6.2 and the flow is two commands:
+
+```sh
+solana-verify verify-from-repo https://github.com/Dapperdavidd/escrow-program \
+  --program-id HRzHDTzf8JGePsqPWykkMzRSP1W7HxC9sqQaLM8Y4Rcb \
+  --commit-hash <commit> --library-name escrow --arch v3 \
+  --base-image solanafoundation/solana-verifiable-build:4.4.2 --url devnet
+
+solana-verify remote submit-job \
+  --program-id HRzHDTzf8JGePsqPWykkMzRSP1W7HxC9sqQaLM8Y4Rcb \
+  --uploader H5MEbQkFHAw2J1T8huZn1dMxRx4QbzhZHieV2SV82qZq --url devnet
+```
+
+`--arch v3` is not optional there either: `verify-from-repo` defaults to v0 and
+would build a binary that does not match.
+
+What this does **not** say is that the code is correct, or audited. It says the
+bytes running on chain are the bytes this source compiles to.
 
 ### The deploy keypair
 
@@ -253,7 +302,7 @@ CHANGELOG.md
 - [x] **M2. Delivery, disputes, refunds:** remaining instructions, every error code tested, signer matrix passing
 - [x] **M3. Security pass:** threat model complete, fuzzing invariants over 10,000+ sequences in CI, Token-2022 extension policy enforced
 - [ ] **M4. Release pipeline:** tagged releases with IDL, binary and program IDs; SDK repo notified on release — `v0.1.0` published the binary, IDL and checksums, but the notification needs `SDK_DISPATCH_TOKEN`, which is unset, so that half is still outstanding
-- [x] **M5. Polish:** devnet deployment, compute-unit table, CI regression check — deployed, and the deployed bytecode, the published artefact and a container build you run yourself are byte-identical; not registered with a third-party verifiable-build service
+- [x] **M5. Polish:** devnet deployment, compute-unit table, CI regression check — deployed, registered as a verified build and confirmed by an independent builder, with the deployed bytecode, the published artefact and a container build you run yourself byte-identical
 - [ ] **Stretch:** Pinocchio port of the hot instructions with a side-by-side compute-unit comparison
 
 ## Out of scope for v1

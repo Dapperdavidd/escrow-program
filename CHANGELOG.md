@@ -75,6 +75,15 @@ appending a new variant to the end of `EscrowError`.
   instruction moved by 0.1% or less — the macOS codegen difference was real but
   negligible in compute terms.
 
+- The devnet program is registered as a verified build. The upgrade authority
+  signed an on-chain PDA recording the repository URL and commit
+  `9c3c72d94520a5bc1eaf9851bf3e9dbe548ceabb`, and OtterSec's verifier rebuilt
+  that commit independently and confirmed it matches the deployed program hash
+  `f4bf4c62...`. Note that `solana-verify`'s `--remote` flag is deprecated as of
+  0.6.2: registering is now `verify-from-repo` followed by
+  `remote submit-job`, and `verify-from-repo` defaults to `--arch v0`, so the v3
+  flag has to be passed there too.
+
 ## [0.1.0] - 2026-12-30
 
 The first tagged release, and the point the IDL is frozen at: everything the
@@ -214,11 +223,9 @@ against them, but the notification did not fire — `SDK_DISPATCH_TOKEN` is unse
 
 ### Known gaps
 
-- Not deployed to mainnet, and not registered with any third-party
-  verifiable-build service. The bytecode on chain is reproducible by anyone
-  with Docker, but no external verifier has recorded the repository and commit
-  it came from; `solana-verify verify-from-repo` would do that and has not been
-  run.
+- Not deployed to mainnet. The devnet program is a registered verified build,
+  but that says the bytes on chain are the bytes this source compiles to — it
+  does not say the code is correct, and nothing here has been audited.
 - The release workflow ran for v0.1.0 and published the binary, the IDL and
   their checksums, so the publishing half is proven. The notification half is
   not: it needs the `SDK_DISPATCH_TOKEN` secret, which is unset, so the run
