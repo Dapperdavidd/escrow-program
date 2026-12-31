@@ -14,6 +14,8 @@ env:
   CARGO_TERM_COLOR: always
   SOLANA_VERSION: 4.4.2
   ANCHOR_VERSION: 1.2.2
+  SOLANA_VERIFY_VERSION: 0.6.2
+  SOLANA_VERIFY_SHA256: b58aaf1a40ae66f482b4726dfa16d4f7dff900edae6992ec07519729ce8e72a1
   # The repo that builds against this program's releases.
   SDK_REPO: Dapperdavidd/escrow-rust-sdk
 
@@ -49,22 +51,31 @@ jobs:
           install -m 755 "$RUNNER_TEMP/anchor" /usr/local/bin/anchor
           anchor --version
 
-      # See the note in ci.yml: the deploy keypair is a build artifact, the
-      # program ID in the source is the real one.
-      - name: Build
-      # --arch v3 is pinned on purpose. Agave 4.x validates a new deployment
-      # against the newest enabled SBPF version, so a v0 upload is refused
-      # outright ("Detected sbpf_version required by the executable which are
-      # not enabled") even though those clusters still execute v0 programs
-      # deployed earlier. Anchor 1.2.2 already defaults to v3 and 1.0.2
-      # defaulted to v0, so unpinned the bytecode depends on which Anchor the
-      # runner happens to resolve. Loading v3 in the harness needs litesvm 0.18
-      # or newer.
-      # --tools-version is pinned for an unrelated reason: the compute baseline
-      # is measured against this bytecode, and the figures moved about 17%
-      # between platform-tools v1.52 and v1.57, more than the 10% the check
-      # allows.
-        run: anchor build --ignore-keys --arch v3 --tools-version v1.57
+      - name: Install solana-verify ${{ env.SOLANA_VERIFY_VERSION }}
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/solana-verify" \
+            "https://github.com/Ellipsis-Labs/solana-verifiable-build/releases/download/v${SOLANA_VERIFY_VERSION}/solana-verify-${SOLANA_VERIFY_VERSION}-linux"
+          echo "${SOLANA_VERIFY_SHA256}  $RUNNER_TEMP/solana-verify" | sha256sum -c -
+          install -m 755 "$RUNNER_TEMP/solana-verify" /usr/local/bin/solana-verify
+          solana-verify --version
+
+      # Host toolchain, no SBF build. See the note in ci.yml.
+      - name: Generate the IDL
+        run: |
+          mkdir -p target/idl
+          anchor idl build > target/idl/escrow.json.raw
+          printf '%s' "$(cat target/idl/escrow.json.raw)" > target/idl/escrow.json
+          rm -f target/idl/escrow.json.raw
+
+      # The published .so is built in the pinned container, not by `anchor
+      # build`, because the bare build is not reproducible across hosts: the
+      # same commit with the same pins gives different bytes on macOS and on
+      # Linux. A release artefact that nobody else can reproduce is not worth
+      # much, so this is the one that ships. See scripts/verifiable_build.sh.
+      - name: Build the program in the pinned container
+        run: |
+          scripts/verifiable_build.sh
+          sudo chown -R "$(id -u):$(id -g)" target
 
       # The IDL in the release has to be the committed one, or clients built
       # against the snapshot would not match the binary being shipped.
@@ -107,7 +118,9 @@ jobs:
             echo
             echo "\`escrow.so\` sha256: \`${{ steps.artefacts.outputs.so_sha256 }}\`"
             echo
-            echo "Built with Anchor ${ANCHOR_VERSION} and Solana ${SOLANA_VERSION}."
+            echo "Built with Anchor ${ANCHOR_VERSION} and Solana ${SOLANA_VERSION},"
+            echo "inside \`solanafoundation/solana-verifiable-build:${SOLANA_VERSION}\` with \`--arch v3\`."
+            echo "Reproduce it with \`scripts/verifiable_build.sh\` on any host with Docker."
             echo
             echo "## Changes"
             echo

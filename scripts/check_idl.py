@@ -54,7 +54,7 @@ def load(path: Path) -> Any:
     try:
         return json.loads(path.read_text())
     except FileNotFoundError:
-        sys.exit(f"error: {path} does not exist. Run `anchor build --arch v3` first.")
+        sys.exit(f"error: {path} does not exist. Run `scripts/update_idl.sh` first.")
     except json.JSONDecodeError as exc:
         sys.exit(f"error: {path} is not valid JSON: {exc}")
 

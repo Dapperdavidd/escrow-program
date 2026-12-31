@@ -1,15 +1,15 @@
 {
   "compute_units": {
-    "cancel_unfunded": 12359,
-    "claim_after_review": 17171,
-    "close_escrow": 12369,
-    "create_escrow": 25333,
-    "fund": 14768,
-    "mark_delivered": 8665,
-    "open_dispute": 8493,
+    "cancel_unfunded": 12349,
+    "claim_after_review": 17163,
+    "close_escrow": 12359,
+    "create_escrow": 25330,
+    "fund": 14758,
+    "mark_delivered": 8655,
+    "open_dispute": 8483,
     "refund_expired": 22087,
-    "release": 16999,
-    "resolve_dispute": 22634
+    "release": 16991,
+    "resolve_dispute": 22626
   },
   "deal": "3 milestones (10,000 / 8,000 / 7,000 USDC), 30-day deadline, 7-day review window",
   "note": "Compute units per instruction, measured against the real program in LiteSVM with deterministic keypairs. Regenerate with `cargo run -p escrow-bench -- --update`.",

@@ -91,14 +91,22 @@ A fuzz harness checks these invariants after every instruction in random sequenc
 ### Running it
 
 ```sh
-anchor build --arch v3 --tools-version v1.57                   # the .so the tests load
+scripts/verifiable_build.sh                                    # the .so that ships, built in the pinned container
 cargo test --workspace                                         # tests, signer matrix, 128 fuzz cases
 PROPTEST_CASES=10000 cargo test -p escrow-fuzz --profile fuzz   # the sweep CI runs
 cargo run -p escrow-bench                                      # compute units
+scripts/update_idl.sh                                          # refresh the IDL snapshot
 python3 scripts/check_idl.py                                   # client contract check
 ```
 
-Neither build flag is optional, and every build site in the repo pins both.
+`scripts/verifiable_build.sh` needs Docker running and `solana-verify` on PATH
+(`cargo install solana-verify --locked`, or the prebuilt binary from the
+[releases](https://github.com/Ellipsis-Labs/solana-verifiable-build/releases)).
+For a quick inner loop `anchor build --arch v3 --tools-version v1.57` is still
+fine and produces a working program; it just does not produce the canonical
+bytes unless you are on Linux, which is the whole point of the section below.
+Neither of those two flags is optional, and every build site in the repo pins
+both.
 
 Built with Anchor 1.2.2, agave 4.4.2 and Rust 1.97.1, the last pinned in
 `rust-toolchain.toml`. Anza stopped publishing macOS binaries after agave 4.4.2,
@@ -118,16 +126,16 @@ Regenerate with `cargo run -p escrow-bench -- --update`.
 
 | Instruction | Compute units |
 | --- | --- |
-| `create_escrow` | 25,333 |
-| `fund` | 14,768 |
-| `cancel_unfunded` | 12,359 |
-| `mark_delivered` | 8,665 |
-| `release` | 16,999 |
-| `claim_after_review` | 17,171 |
-| `open_dispute` | 8,493 |
-| `resolve_dispute` | 22,634 |
+| `create_escrow` | 25,330 |
+| `fund` | 14,758 |
+| `cancel_unfunded` | 12,349 |
+| `mark_delivered` | 8,655 |
+| `release` | 16,991 |
+| `claim_after_review` | 17,163 |
+| `open_dispute` | 8,483 |
+| `resolve_dispute` | 22,626 |
 | `refund_expired` | 22,087 |
-| `close_escrow` | 12,369 |
+| `close_escrow` | 12,359 |
 
 `create_escrow` is the most expensive, initialising both accounts and vetting
 the mint. `resolve_dispute` is next, because it is the only instruction that
@@ -155,39 +163,62 @@ Every version tag publishes a GitHub release with the IDL, the compiled `.so` an
 Program ID         HRzHDTzf8JGePsqPWykkMzRSP1W7HxC9sqQaLM8Y4Rcb
 ProgramData        9pUnezSkFw3dmGcGZhUoDS9UoavM7kzZBN9zrjbvuDMf
 Upgrade authority  H5MEbQkFHAw2J1T8huZn1dMxRx4QbzhZHieV2SV82qZq
-Binary             311,376 bytes, SBPFv3
-sha256             75084685ff5b9da88ef00bc5ca7c04b389486765172aea4e22c16f3fc88fc446
+Binary             310,760 bytes, SBPFv3
+sha256             7a07c9b7deb3d7668a6105ef9be48371f860300e8c60133118e1c9be0aa088a8
 ```
+
+That hash is also the `escrow.so` attached to the `v0.1.0` release, and also
+what `scripts/verifiable_build.sh` produces on any host. The three agree byte
+for byte, which is the property worth having: the published artefact, the
+deployed bytecode and a build you do yourself are one binary.
 
 The programdata account is exactly the length of the binary. The first deploy
 reserved headroom with `--max-len 395000`, and the following upgrade resized the
 account back down to the binary's length and refunded the difference — agave 4.x
 sizes programdata to the program on upgrade, so reserving headroom up front buys
-nothing. The deployed bytecode was checked against the local build by reading it
-back off the cluster:
+nothing.
+
+### Checking the deployed bytecode
+
+Read the program back off the cluster and hash it:
 
 ```sh
 solana program dump HRzHDTzf8JGePsqPWykkMzRSP1W7HxC9sqQaLM8Y4Rcb onchain.so --url devnet
-shasum -a 256 onchain.so   # matches the sha256 above
+shasum -a 256 onchain.so   # 7a07c9b7...
 ```
 
-That is a reproducibility check on one machine: two clean builds of this source
-here produce a byte-identical binary, and that binary is what is on chain.
+To check it against the source rather than against a hash in a README, build it
+yourself:
 
-It does not hold across machines, and the `v0.1.0` release proves it. The same
-commit, the same pinned Anchor 1.2.2, platform-tools v1.57 and `--arch v3`,
-built on the Linux CI runner, produced `7a07c9b7...` at 310,760 bytes, against
-`75084685...` at 311,376 bytes from the macOS build that was deployed. The
-binaries differ in about a third of their bytes. Part of it is the host path the
-compiler embeds — `/home/runner/...` against `/Users/runner/...` in a registry
-source path — but that accounts for one byte, not 616, so there is a real
-codegen difference underneath it as well.
+```sh
+scripts/verifiable_build.sh
+shasum -a 256 target/deploy/escrow.so   # the same 7a07c9b7...
+```
 
-Pinning tool versions is necessary for a reproducible build and not sufficient;
-a fixed build environment is, which is what `solana-verify` provides through a
-container and this repo does not yet use. Two consequences worth stating plainly:
-the published release artifact is not the bytecode deployed to devnet, and this
-is not a third-party verifiable build.
+### Why the build goes through a container
+
+Pinning tool versions is necessary for a reproducible build and it is not
+sufficient. The same commit, the same pinned Anchor 1.2.2, platform-tools v1.57
+and `--arch v3`, built with a bare `anchor build` on macOS and on Linux, gives
+two different binaries: `75084685...` at 311,376 bytes against `7a07c9b7...` at
+310,760 bytes, differing in about a third of their bytes. Part of that is the
+host path the compiler embeds — `/home/runner/...` against `/Users/runner/...`
+in a registry source path — but that accounts for one byte, not 616, so there is
+a real codegen difference underneath it as well.
+
+A fixed build environment is what closes the gap, so the canonical bytecode is
+built inside `solanafoundation/solana-verifiable-build:4.4.2`, pinned to the
+same agave version as `Anchor.toml`. That is what `scripts/verifiable_build.sh`
+runs, what the `program` job in CI builds and every other job tests against,
+what the release workflow publishes, and what is deployed. A macOS container
+build and the amd64 Linux CI runner agree byte for byte; the image only exists
+for `linux/amd64`, so on Apple silicon it runs under emulation — correct, and
+several times slower.
+
+One thing this is still not: a third-party attestation. The hash is reproducible
+by anyone, but no external verifier has registered it. `solana-verify` can do
+that with `verify-from-repo`, which writes the repository URL and commit into an
+on-chain PDA; that step has not been taken.
 
 ### The deploy keypair
 
@@ -210,7 +241,7 @@ tests/                  LiteSVM integration tests, signer matrix
 fuzz/                   fuzz harness
 bench/                  compute-unit benchmarks and baseline
 idl/escrow.json         committed IDL, the client contract
-scripts/                IDL check and refresh
+scripts/                verifiable build, IDL check and refresh
 docs/DESIGN.md          account layout, state machine, decisions
 docs/THREAT_MODEL.md
 CHANGELOG.md
@@ -222,7 +253,7 @@ CHANGELOG.md
 - [x] **M2. Delivery, disputes, refunds:** remaining instructions, every error code tested, signer matrix passing
 - [x] **M3. Security pass:** threat model complete, fuzzing invariants over 10,000+ sequences in CI, Token-2022 extension policy enforced
 - [ ] **M4. Release pipeline:** tagged releases with IDL, binary and program IDs; SDK repo notified on release — `v0.1.0` published the binary, IDL and checksums, but the notification needs `SDK_DISPATCH_TOKEN`, which is unset, so that half is still outstanding
-- [x] **M5. Polish:** devnet deployment, compute-unit table, CI regression check — deployed and checked against the local build by dump-and-compare, but not registered with a third-party verifiable-build service
+- [x] **M5. Polish:** devnet deployment, compute-unit table, CI regression check — deployed, and the deployed bytecode, the published artefact and a container build you run yourself are byte-identical; not registered with a third-party verifiable-build service
 - [ ] **Stretch:** Pinocchio port of the hot instructions with a side-by-side compute-unit comparison
 
 ## Out of scope for v1

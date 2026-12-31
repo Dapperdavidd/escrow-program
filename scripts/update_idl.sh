@@ -6,31 +6,34 @@
 # against, and CI fails if it is not what the build produces. Run this whenever
 # the program's public surface moves, then commit the result together with a
 # CHANGELOG.md entry describing the change.
-#
-# --ignore-keys: target/deploy/escrow-keypair.json is a build artifact and is
-# not committed, so Anchor mints a throwaway one whose public key does not match
-# declare_id!. The ID in the source is the real one. Never answer this with
-# `anchor keys sync`, which rewrites the committed program ID to the throwaway.
 
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$root"
 
-# --arch v3: Agave 4.x validates a new deployment against the newest enabled
-# SBPF version, so a v0 upload is refused outright even though those clusters
-# still execute v0 programs deployed earlier. Anchor 1.2.2 already defaults to
-# v3 and 1.0.2 defaulted to v0, so leaving it unpinned makes the bytecode depend
-# on which Anchor happens to be installed. Loading v3 in the harness needs
-# litesvm 0.18 or newer.
-# --tools-version is pinned for an unrelated reason: the compute baseline is
-# measured against this bytecode, and the figures moved by about 17% between
-# platform-tools v1.52 and v1.57 — more than the 10% the check allows.
-echo "Building the program..."
-anchor build --ignore-keys --arch v3 --tools-version v1.57
+# `anchor idl build` rather than `anchor build`: the IDL comes out of a host
+# `cargo test` pass under the idl-build feature and does not involve the SBF
+# toolchain at all, so this is both quicker and honest about what it produces.
+# It deliberately does not emit a .so — the canonical bytecode is built in the
+# pinned container by scripts/verifiable_build.sh, because a bare `anchor build`
+# gives different bytes on macOS and on Linux.
+#
+# It prints to stdout and reads target/idl/escrow.json if that file is already
+# there, so redirecting straight into it truncates the file and then fails to
+# parse it. Write somewhere else and move.
+echo "Generating the IDL..."
+mkdir -p target/idl
+anchor idl build > target/idl/escrow.json.raw
+# `anchor build`, which the published v0.1.0 IDL came from, writes no trailing
+# newline; `anchor idl build` adds one. $(cat) strips it, so a no-op refresh
+# leaves the snapshot byte-identical to the IDL already published and vendored
+# downstream instead of churning its hash.
+printf '%s' "$(cat target/idl/escrow.json.raw)" > target/idl/escrow.json
+rm -f target/idl/escrow.json.raw
 
-if [[ ! -f target/idl/escrow.json ]]; then
-  echo "error: the build did not produce target/idl/escrow.json" >&2
+if [[ ! -s target/idl/escrow.json ]]; then
+  echo "error: anchor idl build produced nothing" >&2
   exit 1
 fi
 

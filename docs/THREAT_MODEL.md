@@ -356,10 +356,13 @@ Accepted, not mitigated:
    the authority or move it to a multisig — and belongs to deployment, not to
    this code. On the devnet deployment the authority is a plain single keypair,
    which is the weakest form of this risk and is accepted there; it is still
-   open for mainnet. The on-chain bytecode is checked against a reproducible
-   local build, but the program is not registered with a third-party
-   verifiable-build service, so that check is one anybody reproducing the build
-   can repeat and not one a third party attests to.
+   open for mainnet. The on-chain bytecode is reproducible: it is built inside a
+   pinned container, and the deployed program, the published release artefact
+   and a build anyone runs themselves are byte-identical, so a reader can check
+   that the deployed rules are the ones in this source. What that does not give
+   is an attestation — the program is not registered with a third-party
+   verifiable-build service, so the check is one anybody can repeat and not one
+   a third party vouches for.
 2. **A dishonest arbiter.** Can award a disputed milestone entirely to either
    side. Bounded, not prevented: the money still cannot leave the two parties.
 3. **Clock drift.** `deadline` and `review_window` depend on the validator

@@ -32,7 +32,48 @@ appending a new variant to the end of `EscrowError`.
 
 ## [Unreleased]
 
-Nothing yet.
+### Added
+
+- `scripts/verifiable_build.sh`, which builds the program inside
+  `solanafoundation/solana-verifiable-build:4.4.2` — the same agave version
+  `Anchor.toml` pins.
+
+### Changed
+
+- The bytecode that gets published and deployed is now built in that container
+  instead of by a bare `anchor build`.
+
+  The v0.1.0 release exposed the reason. Pinning Anchor 1.2.2, platform-tools
+  v1.57 and `--arch v3` is necessary for a reproducible build and is not
+  sufficient: the tagged commit built on the Linux runner gave `7a07c9b7...` at
+  310,760 bytes, and the same commit built on macOS gave `75084685...` at
+  311,376 bytes, differing in about a third of their bytes. The embedded host
+  path (`/home/runner` against `/Users/runner`) accounts for one of the 616, so
+  there is a codegen difference underneath as well.
+
+  A container build run on macOS reproduces `7a07c9b7...` exactly, so the Linux
+  CI build was already the canonical one and the macOS host build was the
+  outlier. The devnet program has been upgraded to it: the deployed bytecode,
+  the `v0.1.0` release artefact and a container build anyone runs are now one
+  binary. That also means the SDK's suite is exercising the bytes that are on
+  chain, which it previously was not.
+
+  Both workflows build the `.so` this way, and every downstream CI job tests
+  the artefact from that build.
+
+- The IDL is generated with `anchor idl build` rather than taken from
+  `anchor build`.
+
+  It comes out of a host `cargo test` pass under the `idl-build` feature and
+  never involves the SBF toolchain, so the container build no longer has to be
+  run twice to get both outputs. The generated JSON is identical to what
+  `anchor build` emitted apart from a trailing newline, which
+  `scripts/update_idl.sh` strips so that a no-op refresh leaves
+  `idl/escrow.json` byte-identical to the IDL already published.
+
+- Re-baselined the compute figures against the container-built bytecode. Every
+  instruction moved by 0.1% or less — the macOS codegen difference was real but
+  negligible in compute terms.
 
 ## [0.1.0] - 2026-12-30
 
@@ -169,24 +210,15 @@ against them, but the notification did not fire — `SDK_DISPATCH_TOKEN` is unse
   Every instruction that makes a token CPI got 14% to 35% cheaper, and the two
   that make none moved by 0.2%, so the saving is in call handling rather than
   anything the program does differently. `create_escrow` is now the most
-  expensive instruction at 25,333 units; under v0 that was `resolve_dispute`.
+  expensive instruction at 25,330 units; under v0 that was `resolve_dispute`.
 
 ### Known gaps
 
 - Not deployed to mainnet, and not registered with any third-party
-  verifiable-build service. The devnet deployment is checked by
-  dump-and-compare against the local build, which proves the bytecode on chain
-  matches this source on this machine, but nothing third parties can verify
-  independently.
-- The build is not reproducible across machines. The `v0.1.0` release artifact,
-  built on the Linux runner from the tagged commit with the same pinned Anchor,
-  platform-tools and `--arch`, is `7a07c9b7...` at 310,760 bytes, while the
-  macOS build deployed to devnet is `75084685...` at 311,376 bytes. The embedded
-  host path (`/home/runner` against `/Users/runner`) explains one byte of that,
-  so there is a codegen difference as well. Pinning versions is not enough; a
-  fixed build container is what would fix it. Until then the published artifact
-  and the deployed bytecode are different bytes, and the SDK's suite runs
-  against the published one.
+  verifiable-build service. The bytecode on chain is reproducible by anyone
+  with Docker, but no external verifier has recorded the repository and commit
+  it came from; `solana-verify verify-from-repo` would do that and has not been
+  run.
 - The release workflow ran for v0.1.0 and published the binary, the IDL and
   their checksums, so the publishing half is proven. The notification half is
   not: it needs the `SDK_DISPATCH_TOKEN` secret, which is unset, so the run
