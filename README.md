@@ -171,10 +171,23 @@ solana program dump HRzHDTzf8JGePsqPWykkMzRSP1W7HxC9sqQaLM8Y4Rcb onchain.so --ur
 shasum -a 256 onchain.so   # matches the sha256 above
 ```
 
-That is a reproducibility check — two clean builds of this source with the
-pinned toolchain produce a byte-identical binary, and that binary is what is on
-chain. It is not a third-party verifiable build; the program is not registered
-with any verification service.
+That is a reproducibility check on one machine: two clean builds of this source
+here produce a byte-identical binary, and that binary is what is on chain.
+
+It does not hold across machines, and the `v0.1.0` release proves it. The same
+commit, the same pinned Anchor 1.2.2, platform-tools v1.57 and `--arch v3`,
+built on the Linux CI runner, produced `7a07c9b7...` at 310,760 bytes, against
+`75084685...` at 311,376 bytes from the macOS build that was deployed. The
+binaries differ in about a third of their bytes. Part of it is the host path the
+compiler embeds — `/home/runner/...` against `/Users/runner/...` in a registry
+source path — but that accounts for one byte, not 616, so there is a real
+codegen difference underneath it as well.
+
+Pinning tool versions is necessary for a reproducible build and not sufficient;
+a fixed build environment is, which is what `solana-verify` provides through a
+container and this repo does not yet use. Two consequences worth stating plainly:
+the published release artifact is not the bytecode deployed to devnet, and this
+is not a third-party verifiable build.
 
 ### The deploy keypair
 

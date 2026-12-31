@@ -20,10 +20,10 @@ jobs:
     name: fmt + clippy
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Cache cargo
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             ~/.cargo/registry/index
@@ -43,7 +43,7 @@ jobs:
     name: Build program
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install Solana ${{ env.SOLANA_VERSION }}
         run: |
@@ -58,7 +58,7 @@ jobs:
           anchor --version
 
       - name: Cache cargo
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             ~/.cargo/registry/index
@@ -90,7 +90,7 @@ jobs:
         run: anchor build --ignore-keys --arch v3 --tools-version v1.57
 
       - name: Upload program
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: program
           path: |
@@ -105,12 +105,12 @@ jobs:
     steps:
       # The changelog half of the check diffs against the base branch, so the
       # history has to be there.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
       - name: Download program
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: program
           path: target
@@ -131,18 +131,18 @@ jobs:
     needs: program
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # The LiteSVM harness reads target/deploy/escrow.so off disk, so the
       # compiled program comes from the build job rather than being rebuilt.
       - name: Download program
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: program
           path: target
 
       - name: Cache cargo
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             ~/.cargo/registry/index
@@ -161,16 +161,16 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Download program
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: program
           path: target
 
       - name: Cache cargo
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             ~/.cargo/registry/index
@@ -191,7 +191,7 @@ jobs:
       # regressions file.
       - name: Upload failing seeds
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: proptest-regressions
           path: fuzz/tests/*.proptest-regressions
@@ -202,16 +202,16 @@ jobs:
     needs: program
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Download program
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: program
           path: target
 
       - name: Cache cargo
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             ~/.cargo/registry/index

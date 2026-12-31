@@ -176,8 +176,17 @@ against them, but the notification did not fire — `SDK_DISPATCH_TOKEN` is unse
 - Not deployed to mainnet, and not registered with any third-party
   verifiable-build service. The devnet deployment is checked by
   dump-and-compare against the local build, which proves the bytecode on chain
-  matches this source and toolchain, but nothing third parties can verify
+  matches this source on this machine, but nothing third parties can verify
   independently.
+- The build is not reproducible across machines. The `v0.1.0` release artifact,
+  built on the Linux runner from the tagged commit with the same pinned Anchor,
+  platform-tools and `--arch`, is `7a07c9b7...` at 310,760 bytes, while the
+  macOS build deployed to devnet is `75084685...` at 311,376 bytes. The embedded
+  host path (`/home/runner` against `/Users/runner`) explains one byte of that,
+  so there is a codegen difference as well. Pinning versions is not enough; a
+  fixed build container is what would fix it. Until then the published artifact
+  and the deployed bytecode are different bytes, and the SDK's suite runs
+  against the published one.
 - The release workflow ran for v0.1.0 and published the binary, the IDL and
   their checksums, so the publishing half is proven. The notification half is
   not: it needs the `SDK_DISPATCH_TOKEN` secret, which is unset, so the run

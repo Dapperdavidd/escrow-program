@@ -22,7 +22,7 @@ jobs:
     name: Publish
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # A tag that disagrees with the manifest would publish a release whose
       # IDL says a different version than its name, so stop here instead.
